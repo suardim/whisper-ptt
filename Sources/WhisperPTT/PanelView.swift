@@ -47,6 +47,10 @@ private let lineSpacing: CGFloat = 2.5
 
 private final class FirstClickButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var intrinsicContentSize: NSSize {
+        let s = super.intrinsicContentSize
+        return NSSize(width: s.width + 14, height: s.height + 6)
+    }
 }
 private final class WordTextView: NSTextView {
     var onClick: ((Int, Int) -> Void)?
@@ -125,8 +129,12 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
         header.alignment = .centerY
         for (button, action) in [(undoButton, #selector(undoTapped)), (replaceButton, #selector(replaceTapped)),
                                  (lockButton, #selector(lockTapped)), (stopButton, #selector(stopTapped))] {
-            button.bezelStyle = .inline
-            button.font = .systemFont(ofSize: 11)
+            button.isBordered = false
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 5
+            button.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+            button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.labelColor])
             button.target = self
             button.action = action
             button.isHidden = button !== undoButton
