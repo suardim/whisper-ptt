@@ -25,6 +25,7 @@ final class Controller {
     private let recorder = Recorder()
     private let tap = KeyTap()
     private let menu: StatusMenu
+    private let panel = Panel()
     private var d: Dictation?
     private var delivering: (id: UUID, text: String)?
     private var vocabulary = Vocabulary(parsing: "")
@@ -55,6 +56,7 @@ final class Controller {
         tap.onRelease = { [unowned self] in release() }
         tap.onOther = { [unowned self] in other() }
         menu.onRetry = { [unowned self] in retrySave() }
+        panel.onExpire = { [unowned self] in session.handle(.dismiss) }
     }
 
     func start() {
@@ -68,6 +70,7 @@ final class Controller {
             menu.setStatus("Erro: falta o worker na app — reinstala")
             return
         }
+        panel.show(.note("A preparar o modelo…", autoHide: false))
         worker.start()
     }
 
@@ -107,12 +110,25 @@ final class Controller {
         guard m != missing else { return }
         missing = m
         menu.setMissing(m)
+        if session.state == .idle, !m.isEmpty { showMissing() }
+    }
+
+    private func showMissing() {
+        panel.show(.note("Falta permissão: " + (missing ?? []).map(\.rawValue).joined(separator: ", ") + " — abre os Ajustes pelo menu"))
+    }
+
+    private func showLive(transcribing: Bool = false) {
+        let (white, grey) = d?.display ?? ("", "")
+        panel.show(transcribing ? .transcribing(white: white, grey: grey) : .recording(since: pressedAt, white: white, grey: grey))
     }
 
     private func workerReady() {
         if session.state == .loading {
             session.handle(.workerReady)
             menu.setStatus(readyText)
+            if panel.state?.isLoading == true {
+                if missing?.isEmpty == false { showMissing() } else { panel.hide() }
+            }
         }
         pump()
     }
@@ -137,10 +153,12 @@ final class Controller {
             session.handle(.otherInput)
             d = nil
             menu.setStatus("Microfone indisponível")
+            panel.show(.note("Microfone indisponível"))
             return
         }
         play("Tink")
         menu.setStatus("A gravar…")
+        showLive()
         Timer.scheduledTimer(withTimeInterval: watchdogSeconds, repeats: false) { _ in
             MainActor.assumeIsolated { self.watchdog(id) }
         }
@@ -166,6 +184,7 @@ final class Controller {
         recorder.stop()
         d = nil
         menu.setStatus(status)
+        panel.hide()
     }
 
     private func release() {
@@ -180,6 +199,7 @@ final class Controller {
         if releaseFocus == nil { store.log("foco indisponível ao largar; só confere a app da frente") }
         if inFlight != nil { waitStartedAt = releasedAt }
         menu.setStatus("A transcrever…")
+        showLive(transcribing: true)
         DispatchQueue.main.async { MainActor.assumeIsolated { self.sealCapture(id) } }
     }
 
@@ -255,6 +275,7 @@ final class Controller {
         } else if !f.isFinal, var dd = d, dd.id == f.dictation, session.acceptsLive(for: dd.id) {
             dd.applyLive(reply(msg), origin: f.origin, length: f.length)
             d = dd
+            showLive()
         }
         pump()
     }
@@ -297,11 +318,13 @@ final class Controller {
             try store.saveFailed(id, audio)
             if let file { delete(file) }
             menu.setStatus("Ditado guardado em falhados/ — \(status)")
+            panel.show(.note("Ditado guardado"))
         } catch {
             store.log("falhados/ falhou: \(error)")
             unsaved[id] = Unsaved(audio: audio, file: file)
             menu.setRetry(true)
             menu.setStatus("Não consegui guardar o ditado — \(status)")
+            panel.show(.note("Não consegui guardar o ditado"))
         }
     }
 
@@ -317,6 +340,7 @@ final class Controller {
         }
         menu.setRetry(!unsaved.isEmpty)
         menu.setStatus(unsaved.isEmpty ? "Ditado guardado em falhados/" : "Não consegui guardar o ditado")
+        panel.show(.note(unsaved.isEmpty ? "Ditado guardado" : "Não consegui guardar o ditado"))
     }
 
     private func deliver(_ text: String) {
@@ -326,6 +350,7 @@ final class Controller {
         guard !text.isEmpty else {
             session.handle(.finalText(dd.id, empty: true))
             menu.setStatus("Sem fala")
+            panel.show(.note("Sem fala"))
             return
         }
         session.handle(.finalText(dd.id, empty: false))
@@ -352,14 +377,16 @@ final class Controller {
             total = "\(ms(since: releasedAt))"
             session.handle(.pasteSent(dd.id))
             menu.setStatus("Colado")
+            panel.show(.pasted(text))
         case .copied:
             session.handle(.copiedOnly(dd.id))
             menu.setStatus("Copiado")
+            panel.show(.note("Copiado"))
         case .clipboardChanged:
             session.handle(.copiedOnly(dd.id))
             menu.setStatus("Não colei: copiaste outra coisa (clica em Último para copiar)")
+            panel.show(.note("Não colei: copiaste outra coisa"))
         }
-        session.handle(.dismiss)
         menu.setLast(text)
         let dur = String(format: "%.1f", Double(dd.audio.count) / Double(sampleRate))
         store.recordOrKeep(dd.id, text, at: Date(), timing: "\(dd.id),\(stamp(releasedAt)),cmd,\(dd.mode.rawValue),\(dur),\(esperaMs),\(finalMs),,\(total)")

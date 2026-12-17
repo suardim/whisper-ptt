@@ -352,3 +352,42 @@ private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool 
     #expect(rightCommandReleased(flags: 0x100108))
     #expect(!rightCommandReleased(flags: 0x100100))
 }
+
+@Test func displaySplitsStableFromGrey() {
+    var d = Dictation(id: UUID())
+    let long = 6 * sampleRate
+    d.applyLive(Reply(text: "x", language: "pt", segments: [("Eu queria fazer umas melhorias", 5.0)]), origin: 0, length: long)
+    #expect(d.display.white == "")
+    #expect(d.display.grey == "Eu queria fazer umas melhorias")
+    d.applyLive(Reply(text: "x", language: "pt", segments: [("Eu queria fazer umas melhorias nessa aplicação", 6.0)]), origin: 0, length: long)
+    #expect(d.display.white == "Eu queria fazer umas melhorias")
+    #expect(d.display.grey == "nessa aplicação")
+}
+
+@Test func displayKeepsCommittedWhiteAndShrinkingHypothesis() {
+    var d = Dictation(id: UUID())
+    let long = 10 * sampleRate
+    let r = Reply(text: "x", language: "pt", segments: [("Primeira frase.", 3.0), ("segunda parte aqui", 9.0)])
+    d.applyLive(r, origin: 0, length: long)
+    d.applyLive(r, origin: 0, length: long)
+    #expect(d.committed == ["Primeira frase."])
+    #expect(d.display.white == "Primeira frase. segunda parte aqui")
+    d.applyLive(Reply(text: "x", language: "pt", segments: [("segunda parte", 9.0)]), origin: 3 * sampleRate, length: 7 * sampleRate)
+    #expect(d.display.white == "Primeira frase. segunda parte")
+    #expect(d.display.grey == "")
+}
+
+@Test func panelHoldClosesAtFiveSecondsUnlessHovered() {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    func at(_ s: Double) -> Date { t0.addingTimeInterval(s) }
+    var free = PanelHold(from: t0)
+    let early = free.expired(now: at(4.9), hovering: false)
+    let due = free.expired(now: at(5), hovering: false)
+    #expect(!early && due)
+    var held = PanelHold(from: t0)
+    let atFive = held.expired(now: at(5), hovering: true)
+    let late = held.expired(now: at(60), hovering: true)
+    let justLeft = held.expired(now: at(60.5), hovering: false)
+    let later = held.expired(now: at(61), hovering: false)
+    #expect(!atFive && !late && !justLeft && later)
+}
