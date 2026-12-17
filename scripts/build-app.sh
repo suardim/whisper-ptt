@@ -24,7 +24,8 @@ swift build -c release --product $PRODUCT
 TMP=$(mktemp -d "${APP:h}/.build-app.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 NEW="$TMP/new.app"
-mkdir -p "$NEW/Contents/MacOS"
+mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources"
+cp worker/transcribe.py "$NEW/Contents/Resources/transcribe.py"
 cp .build/release/$PRODUCT "$NEW/Contents/MacOS/$PRODUCT"
 P="$NEW/Contents/Info.plist"
 plutil -create xml1 "$P"
