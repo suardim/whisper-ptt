@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .DS_Store
 history.txt
+refine-log.txt
+history.txt.bak

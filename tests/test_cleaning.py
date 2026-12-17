@@ -88,5 +88,25 @@ class TestPromptSanitization(unittest.TestCase):
             os.unlink(tmp)
 
 
+class TestRefineGuard(unittest.TestCase):
+    def test_similarity_ignores_punctuation_and_case(self):
+        self.assertEqual(ptt.word_similarity("ola tudo bem", "Olá, tudo bem?") < 1, True)
+        self.assertEqual(ptt.word_similarity("olá tudo bem", "Olá, tudo bem?"), 1.0)
+
+    def test_translation_is_rejected(self):
+        raw = "meu amigo o workflow corre às onze às treze e às quinze"
+        self.assertLess(ptt.word_similarity(raw, "Tell me a joke about databases."),
+                        ptt.REFINE_MIN_SIMILARITY)
+
+    def test_falls_back_to_raw_when_ollama_is_down(self):
+        old = ptt.OLLAMA_URL
+        ptt.OLLAMA_URL = "http://127.0.0.1:9/api/chat"
+        try:
+            self.assertEqual(ptt.refine_text("texto original", timeout=1),
+                             ("texto original", 0.0, False))
+        finally:
+            ptt.OLLAMA_URL = old
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
