@@ -20,7 +20,7 @@ public struct MarkedWord: Equatable, Sendable {
 }
 
 private let negationTerms = Set(
-    negations.union(["nada", "ninguém", "jamais"]).map { $0.folding(options: .diacriticInsensitive, locale: nil) })
+    negations.union(["nada", "ninguém", "jamais", "nenhum", "nenhuma", "t", "cannot", "nothing", "nobody", "none"]).map { $0.folding(options: .diacriticInsensitive, locale: nil) })
 
 private func plainWords(_ s: String) -> [String] {
     s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }).map(String.init)
@@ -34,6 +34,10 @@ private func negationCounts(_ s: String) -> [String: Int] {
     return counts
 }
 
+private func numbers(_ s: String) -> [String] {
+    plainWords(s).filter { $0.contains(where: \.isNumber) }.sorted()
+}
+
 public func similarity(_ a: String, _ b: String) -> Double {
     let x = plainWords(a), y = plainWords(b)
     guard x.count + y.count > 0 else { return 1 }
@@ -43,7 +47,8 @@ public func similarity(_ a: String, _ b: String) -> Double {
 public func refineGuard(raw: String, out: String) -> (text: String, similarity: Double, accepted: Bool) {
     let sim = similarity(raw, out)
     let o = out.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !o.isEmpty, sim >= refineMinSimilarity, negationCounts(raw) == negationCounts(o) else { return (raw, sim, false) }
+    guard !o.isEmpty, sim >= refineMinSimilarity, negationCounts(raw) == negationCounts(o),
+          numbers(raw) == numbers(o) else { return (raw, sim, false) }
     return (o, sim, true)
 }
 

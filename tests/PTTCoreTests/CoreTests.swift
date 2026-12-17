@@ -602,3 +602,13 @@ private struct DiskFull: Error {}
         failed: { _ in failures += 1 })
     #expect(pasted && ran == [2] && failures == 2)
 }
+
+@Test func refineGuardRejectsDroppedContractionNegation() {
+    #expect(!refineGuard(raw: "I don't authorize this transfer to the supplier", out: "I authorize this transfer to the supplier").accepted)
+    #expect(refineGuard(raw: "I don't think so", out: "I don't think so.").accepted)
+}
+
+@Test func refineGuardRejectsChangedNumbers() {
+    #expect(!refineGuard(raw: "Transfere 100 euros para a conta", out: "Transfere 900 euros para a conta").accepted)
+    #expect(refineGuard(raw: "transfere 100 euros para a conta", out: "Transfere 100 euros para a conta.").accepted)
+}

@@ -153,7 +153,7 @@ final class PanelView: NSVisualEffectView {
         let attrs: [NSAttributedString.Key: Any] = [.font: bodyFont, .paragraphStyle: style]
         let plain = attrs.merging([.foregroundColor: NSColor.labelColor]) { $1 }
         let changed = plain.merging([.backgroundColor: NSColor.systemOrange.withAlphaComponent(0.22)]) { $1 }
-        let out = NSMutableAttributedString(string: t.0, attributes: plain)
+        let out = NSMutableAttributedString(string: marked.isEmpty ? t.0 : "", attributes: plain)
         for (i, m) in marked.enumerated() {
             if i > 0 { out.append(NSAttributedString(string: " ", attributes: plain)) }
             out.append(NSAttributedString(string: m.word, attributes: m.changed ? changed : plain))
