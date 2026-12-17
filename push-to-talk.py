@@ -67,10 +67,10 @@ def clean_text(text):
     lower = text.lower().strip()
     if lower in HALLUCINATIONS:
         return ""
-    for phrase in HALLUCINATIONS:
-        lower = text.lower()
-        if lower.endswith(phrase) and (len(lower) == len(phrase) or lower[-len(phrase) - 1].isspace()):
+    for phrase in sorted(HALLUCINATIONS, key=len, reverse=True):
+        if lower.endswith(phrase) and lower[:-len(phrase)][-1:].isspace():
             text = text[:len(text) - len(phrase)].strip()
+            break
     text = collapse_repetitions(text)
     text = re.sub(r' +', ' ', text)
     return text.strip()

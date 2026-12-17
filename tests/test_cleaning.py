@@ -53,6 +53,7 @@ class TestCleanText(unittest.TestCase):
 
     def test_clean_text_strips_trailing_hallucination(self):
         self.assertEqual(ptt.clean_text("Mandei o relatório. Thanks for watching."), "Mandei o relatório.")
+        self.assertEqual(ptt.clean_text("I agree with you. Thanks for watching."), "I agree with you.")
 
     def test_clean_text_keeps_real(self):
         self.assertEqual(ptt.clean_text("  preciso de um plano  "), "preciso de um plano")
