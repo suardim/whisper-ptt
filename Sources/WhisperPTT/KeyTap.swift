@@ -8,7 +8,7 @@ let ownEventMarker: Int64 = 0x5750_5454
 final class KeyTap {
     var onPress: (Key) -> Void = { _ in }
     var onRelease: (Key) -> Void = { _ in }
-    var onOther: () -> Void = {}
+    var onOther: (CGEventType) -> Void = { _ in }
     var onEscape: () -> Void = {}
     var isLocked: () -> Bool = { false }
     var overPanel: () -> Bool = { false }
@@ -52,7 +52,7 @@ final class KeyTap {
             return
         }
         guard type == .flagsChanged, let key = Key(keycode: event.getIntegerValueField(.keyboardEventKeycode)) else {
-            onOther()
+            onOther(type)
             return
         }
         let flags = event.flags.rawValue
@@ -64,7 +64,7 @@ final class KeyTap {
         } else if dictationKeyAllowed(key, flags: flags) {
             onPress(key)
         } else {
-            onOther()
+            onOther(type)
         }
     }
 }

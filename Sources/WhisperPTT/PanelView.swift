@@ -9,7 +9,7 @@ enum PanelState {
     case recording(since: Date, white: String, grey: String, qwen: Bool, locked: Bool)
     case transcribing(white: String, grey: String)
     case refining(since: Date, marked: [MarkedWord])
-    case pasted(String, marked: [MarkedWord] = [], notice: Notice? = nil)
+    case pasted(String, marked: [MarkedWord] = [], notice: Notice? = nil, canReplace: Bool = false)
     case editing(String, NSRange)
     case note(String, autoHide: Bool = true)
 
@@ -67,11 +67,13 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
     var onUndo: () -> Void = {}
     var onLock: () -> Void = {}
     var onStop: () -> Void = {}
+    var onReplace: () -> Void = {}
     private var editRange: NSRange?
     private var editOriginal = ""
     private let editAttrs: [NSAttributedString.Key: Any] = [.backgroundColor: NSColor.controlAccentColor, .foregroundColor: NSColor.white]
     private let noticeLabel = label(size: 12, color: .secondaryLabelColor)
     private let undoButton = FirstClickButton(title: "Desfazer", target: nil, action: nil)
+    private let replaceButton = FirstClickButton(title: "Substituir no texto", target: nil, action: nil)
     private let noticeRow = NSStackView()
     private let lockButton = FirstClickButton(title: "🔒", target: nil, action: nil)
     private let stopButton = FirstClickButton(title: "Acabar", target: nil, action: nil)
@@ -121,21 +123,18 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
         let header = NSStackView(views: [dot, title, spacer, trailing, lockButton, stopButton])
         header.spacing = 8
         header.alignment = .centerY
-        undoButton.bezelStyle = .inline
-        undoButton.font = .systemFont(ofSize: 11)
-        undoButton.target = self
-        undoButton.action = #selector(undoTapped)
-        for (button, action) in [(lockButton, #selector(lockTapped)), (stopButton, #selector(stopTapped))] {
+        for (button, action) in [(undoButton, #selector(undoTapped)), (replaceButton, #selector(replaceTapped)),
+                                 (lockButton, #selector(lockTapped)), (stopButton, #selector(stopTapped))] {
             button.bezelStyle = .inline
             button.font = .systemFont(ofSize: 11)
             button.target = self
             button.action = action
-            button.isHidden = true
+            button.isHidden = button !== undoButton
         }
         noticeLabel.textColor = .labelColor
         let noticeSpacer = NSView()
         noticeSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        noticeRow.setViews([noticeLabel, noticeSpacer, undoButton], in: .leading)
+        noticeRow.setViews([noticeLabel, noticeSpacer, undoButton, replaceButton], in: .leading)
         noticeRow.spacing = 8
         noticeRow.alignment = .centerY
         let stack = NSStackView(views: [header, scroll, noticeRow])
@@ -169,6 +168,7 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
         body.onClick = nil
         var canLock = false
         var canStop = false
+        var canReplace = false
         editRange = nil
         switch s {
         case .recording(let since, let w, let g, let qwen, let locked):
@@ -187,7 +187,8 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
             color = .systemOrange
             right = String(format: "%.1f s", now.timeIntervalSince(since)).replacingOccurrences(of: ".", with: ",")
             marked = m
-        case .pasted(let t, let m, let n):
+        case .pasted(let t, let m, let n, let r):
+            canReplace = r
             title.stringValue = "Colado"
             color = .systemGreen
             right = "clica ou arrasta para corrigir · some em 5 s"
@@ -221,9 +222,11 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
             noticeLabel.stringValue = t
             undoButton.isHidden = true
         case nil:
-            break
+            noticeLabel.stringValue = ""
+            undoButton.isHidden = true
         }
-        noticeRow.isHidden = notice == nil
+        replaceButton.isHidden = !canReplace
+        noticeRow.isHidden = notice == nil && !canReplace
         trailing.isHidden = right.isEmpty
         spacer.isHidden = right.isEmpty
         let hasBody = !(text.0.isEmpty && text.1.isEmpty) || !marked.isEmpty
@@ -274,6 +277,7 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
     @objc private func undoTapped() { onUndo() }
     @objc private func lockTapped() { onLock() }
     @objc private func stopTapped() { onStop() }
+    @objc private func replaceTapped() { onReplace() }
     func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
         let typed = replacementString ?? ""
         guard let e = editRange, range.location >= e.location, NSMaxRange(range) <= NSMaxRange(e),
