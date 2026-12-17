@@ -11,7 +11,15 @@ struct Store {
     var failedDir: URL { dir.appendingPathComponent("falhados") }
 
     init() {
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? Self.privateDirectory(dir)
+        let kept = (try? FileManager.default.contentsOfDirectory(at: failedDir, includingPropertiesForKeys: nil)) ?? []
+        for url in [historyURL, timingsURL, logURL] + kept { chmod(url.path, 0o600) }
+        chmod(failedDir.path, 0o700)
+    }
+
+    static func privateDirectory(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        chmod(url.path, 0o700)
     }
 
     func vocabulary() -> Vocabulary {
@@ -25,7 +33,7 @@ struct Store {
     }
 
     func appendFD(_ url: URL) -> Int32 {
-        open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
+        open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
     }
 
     func append(_ line: String, to url: URL) throws {
@@ -53,8 +61,10 @@ struct Store {
     }
 
     func saveFailed(_ id: UUID, _ audio: [Float]) throws {
-        try FileManager.default.createDirectory(at: failedDir, withIntermediateDirectories: true)
-        try f32Data(audio).write(to: failedDir.appendingPathComponent("\(id.uuidString).f32"), options: .atomic)
+        try Self.privateDirectory(failedDir)
+        let file = failedDir.appendingPathComponent("\(id.uuidString).f32")
+        try f32Data(audio).write(to: file, options: .atomic)
+        chmod(file.path, 0o600)
     }
 }
 
