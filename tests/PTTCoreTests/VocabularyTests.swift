@@ -216,3 +216,10 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     r.final(["Frase."], now: t0.addingTimeInterval(1.7))
     #expect(r.next(now: t0.addingTimeInterval(1.7)) == "Frase.")
 }
+
+@Test func ruleWithLeadingDotOnlyMatchesItself() {
+    let v = Vocabulary(parsing: ".NET => dotnet\n")
+    #expect(v.apply("Uso .NET e NET.") == "Uso dotnet e NET.")
+    var w = Vocabulary(parsing: "")
+    #expect(w.learn("alpha=>beta", "Gamma") == nil)
+}

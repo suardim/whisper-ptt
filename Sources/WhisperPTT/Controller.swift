@@ -452,9 +452,11 @@ final class Controller {
     private func commitEdit(_ old: String, _ new: String, _ full: String) {
         guard endEdit() else { return }
         if let p = pasted, full != p.text {
-            pasted?.text = full
+            let parts = p.text.components(separatedBy: old)
+            let fixed = parts.count == 2 ? parts.joined(separator: new) : full
+            pasted?.text = fixed
             pasted?.marked = []
-            _ = copyToClipboard(full)
+            _ = copyToClipboard(fixed)
         }
         do {
             if let l = try store.learn(old, new) {

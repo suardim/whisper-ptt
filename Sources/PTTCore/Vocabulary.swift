@@ -29,7 +29,7 @@ private func phraseWords(_ s: String) -> [String] {
     s.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .punctuationCharacters) }.filter { !$0.isEmpty }
 }
 private func rulePattern(_ word: String) -> String {
-    phraseWords(word).map(NSRegularExpression.escapedPattern(for:)).joined(separator: "[^\\p{L}\\p{N}_]+")
+    word.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[^\\p{L}\\p{N}_]+")
 }
 public struct Vocabulary {
     public private(set) var manual: String
@@ -65,7 +65,7 @@ public struct Vocabulary {
     public mutating func learn(_ clicked: String, _ typed: String) -> Learned? {
         let word = phraseWords(clicked).joined(separator: " ")
         let replacement = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !word.isEmpty, !replacement.isEmpty, !replacement.contains("=>"),
+        guard !word.isEmpty, !replacement.isEmpty, !replacement.contains("=>"), !word.contains("=>"),
               !replacement.contains(where: \.isNewline) else { return nil }
         var lines = learned
         let known = (terms + learnedTerms).map { $0.lowercased() }
@@ -98,7 +98,7 @@ public struct Vocabulary {
     }
     public func apply(_ text: String) -> String {
         var latest: [String: Rule] = [:]
-        for r in rules + learnedRules { latest[phraseWords(r.word.lowercased()).joined(separator: " ")] = r }
+        for r in rules + learnedRules { latest[r.word.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")] = r }
         let all = latest.values.sorted { $0.word.count != $1.word.count ? $0.word.count > $1.word.count : $0.word < $1.word }
         guard !all.isEmpty else { return text }
         let edge = (lead: "(?<![\\p{L}\\p{N}_])", trail: "(?![\\p{L}\\p{N}_])")
