@@ -56,7 +56,7 @@ pkill -f push-to-talk.py || true
 pkill -f 'rec -q .*ptt_recording.wav' || true
 
 for F in vocabulary.txt history.txt; do
-  if [ ! -e "$DATA/$F" ] && [ -e "$SRC/$F" ]; then
+  if [ ! -e "$DATA/$F" ] && [ ! -L "$DATA/$F" ] && [ -e "$SRC/$F" ]; then
     COPIED+=("$F")
     cp "$SRC/$F" "$DATA/$F"
     echo "copiado para dados: $F"
