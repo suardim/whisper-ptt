@@ -2,7 +2,6 @@ import Foundation
 
 public let refineDeadlineSeconds = 1.5
 public let refineLiveTimeout = 8.0
-public let refineMinSimilarity = 0.8
 
 public enum RefineReason: String, Sendable { case qwen = "QWEN", fallback = "FALLBACK", prazo = "PRAZO" }
 
@@ -40,14 +39,17 @@ private func numbers(_ s: String) -> [String] {
     return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }
 }
 
+private let fillers: Set<String> = ["hã", "ha", "hum", "hm", "hmm", "eh", "é", "ah", "uh", "um", "tipo", "né", "ne", "assim", "então", "entao", "pois", "bem", "olha", "like", "well"]
+
 private func onlyDeletions(_ raw: String, _ out: String) -> Bool {
-    let fold = { (s: String) in plainWords(s).map { $0.folding(options: .diacriticInsensitive, locale: nil) } }
-    var rest = fold(raw)[...]
-    for w in fold(out) {
-        guard let i = rest.firstIndex(of: w) else { return false }
-        rest = rest[(i + 1)...]
+    let r = plainWords(raw), o = plainWords(out).map { $0.folding(options: .diacriticInsensitive, locale: nil) }
+    var j = 0
+    for (i, w) in r.enumerated() {
+        if j < o.count, w.folding(options: .diacriticInsensitive, locale: nil) == o[j] { j += 1; continue }
+        let repeated = r[max(0, i - 4)..<i].contains(w) || (i + 1 < r.count && r[i + 1] == w)
+        guard fillers.contains(w) || repeated else { return false }
     }
-    return true
+    return j == o.count
 }
 
 public func similarity(_ a: String, _ b: String) -> Double {
@@ -59,7 +61,7 @@ public func similarity(_ a: String, _ b: String) -> Double {
 public func refineGuard(raw: String, out: String) -> (text: String, similarity: Double, accepted: Bool) {
     let sim = similarity(raw, out)
     let o = out.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !o.isEmpty, sim >= refineMinSimilarity, onlyDeletions(raw, o), negationAnchors(raw) == negationAnchors(o),
+    guard !o.isEmpty, onlyDeletions(raw, o), negationAnchors(raw) == negationAnchors(o),
           numbers(raw) == numbers(o) else { return (raw, sim, false) }
     return (o, sim, true)
 }

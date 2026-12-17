@@ -431,7 +431,7 @@ private var noVocabulary: Vocabulary { Vocabulary(parsing: "") }
     let raw = "Eu não autorizo a transferência"
     #expect(refineGuard(raw: raw, out: "Eu autorizo a transferência").accepted == false)
     #expect(refineGuard(raw: raw, out: "Eu autorizo a transferência").text == raw)
-    #expect(similarity(raw, "Eu autorizo a transferência") >= refineMinSimilarity)
+    #expect(similarity(raw, "Eu autorizo a transferência") >= 0.8)
     #expect(!refineGuard(raw: raw, out: "Eu nunca autorizo a transferência").accepted)
     #expect(!refineGuard(raw: "Eu nunca disse que não autorizo", out: "Eu nunca disse que nunca autorizo").accepted)
     #expect(!refineGuard(raw: "Ele nunca disse nada", out: "Ele nunca disse").accepted)
@@ -630,4 +630,10 @@ private struct DiskFull: Error {}
     #expect(!refineGuard(raw: "O código de acesso da conta principal é A123", out: "O código de acesso da conta principal é B123").accepted)
     #expect(refineGuard(raw: "então hã eu queria marcar a reunião de quarta feira", out: "Então eu queria marcar a reunião de quarta-feira.").accepted)
     #expect(refineGuard(raw: "eu nao autorizo a compra", out: "Eu não autorizo a compra.").accepted)
+}
+
+@Test func refineGuardOnlyDeletesFillersAndRepeats() {
+    #expect(!refineGuard(raw: "Transfere 100 euros para a Ana amanhã se eu confirmar", out: "Transfere 100 euros para a Ana amanhã").accepted)
+    #expect(!refineGuard(raw: "manda a Ana e o Luís para a reunião de amanhã", out: "Manda a Ana o Luís para a reunião de amanhã.").accepted)
+    #expect(refineGuard(raw: "tipo hã eu queria eu queria marcar a reunião né", out: "Eu queria marcar a reunião.").accepted)
 }
