@@ -416,17 +416,15 @@ private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool 
     #expect(Key(keycode: 56) == nil)
 }
 @Test func optionPlusLetterOrShiftChordCancelsAndPastesNothing() {
-    for _ in ["letra", "acorde"] {
-        var s = Session()
-        s.handle(.workerReady)
-        let a = UUID()
-        s.handle(.press(.option, a))
-        s.handle(.otherInput)
-        s.handle(.release(heldSeconds: 2))
-        s.handle(.finalText(a, empty: false))
-        #expect(s.state == .idle)
-        #expect(s.activeDictation == nil)
-    }
+    var s = Session()
+    s.handle(.workerReady)
+    let a = UUID()
+    s.handle(.press(.option, a))
+    s.handle(.otherInput)
+    s.handle(.release(heldSeconds: 2))
+    s.handle(.finalText(a, empty: false))
+    #expect(s.state == .idle)
+    #expect(s.activeDictation == nil)
 }
 private var noVocabulary: Vocabulary { Vocabulary(parsing: "") }
 @Test func refineGuardRejectsDroppedOrSwappedNegations() {
@@ -435,6 +433,7 @@ private var noVocabulary: Vocabulary { Vocabulary(parsing: "") }
     #expect(refineGuard(raw: raw, out: "Eu autorizo a transferência").text == raw)
     #expect(similarity(raw, "Eu autorizo a transferência") >= refineMinSimilarity)
     #expect(!refineGuard(raw: raw, out: "Eu nunca autorizo a transferência").accepted)
+    #expect(!refineGuard(raw: "Eu nunca disse que não autorizo", out: "Eu nunca disse que nunca autorizo").accepted)
     #expect(!refineGuard(raw: "Ele nunca disse nada", out: "Ele nunca disse").accepted)
     #expect(!refineGuard(raw: "Ninguém sabe isso de certeza", out: "Sabe isso de certeza").accepted)
     #expect(!refineGuard(raw: "Isso is not what I asked for", out: "Isso is what I asked for").accepted)

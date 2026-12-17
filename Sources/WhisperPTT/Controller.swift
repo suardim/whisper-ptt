@@ -30,6 +30,7 @@ final class Controller {
     private var key = Key.command
     private var refinement = Refinement()
     private var refineStartedAt: Date?
+    private var finalMs = 0
     private var delivering: (id: UUID, text: String)?
     private var vocabulary = Vocabulary(parsing: "")
     private var prompt = ""
@@ -368,7 +369,7 @@ final class Controller {
 
     private func deliver(_ text: String) {
         guard let dd = d else { return }
-        let finalMs = finalStartedAt.map { ms(since: $0) } ?? 0
+        finalMs = finalStartedAt.map { ms(since: $0) } ?? 0
         guard !text.isEmpty else {
             d = nil
             session.handle(.finalText(dd.id, empty: true))
@@ -377,7 +378,7 @@ final class Controller {
             return
         }
         session.handle(.finalText(dd.id, empty: false))
-        guard case .refining = session.state else { return toPaste(dd, text, finalMs: finalMs, entries: []) }
+        guard case .refining = session.state else { return toPaste(dd, text, entries: []) }
         delivering = (dd.id, text)
         refineStartedAt = Date()
         refinement.final(dd.mode == .cauda ? sentences(text) : [text], now: Date())
@@ -418,11 +419,12 @@ final class Controller {
         let out = refinement.output()
         let marked = markChanges(raw: out.entries.map(\.raw).joined(separator: " "), out: out.text)
         panel.show(.refining(since: releasedAt, marked: marked))
-        toPaste(dd, out.text, finalMs: finalStartedAt.map { ms(since: $0) } ?? 0, entries: out.entries, marked: marked)
+        toPaste(dd, out.text, entries: out.entries, marked: marked)
     }
 
-    private func toPaste(_ dd: Dictation, _ text: String, finalMs: Int, entries: [RefineEntry], marked: [MarkedWord] = []) {
+    private func toPaste(_ dd: Dictation, _ text: String, entries: [RefineEntry], marked: [MarkedWord] = []) {
         d = nil
+        let finalMs = finalMs
         let qwenMs = refineStartedAt.map { "\(ms(since: $0))" } ?? ""
         let written = NSPasteboard.general.changeCount == releaseClipboard ? copyToClipboard(text) : -1
         let front = pressPID
