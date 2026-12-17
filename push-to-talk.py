@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""
-Push-to-Talk Whisper Dictation — macOS Menu Bar App
-Hold Right ⌘ to record. Release to transcribe.
-Result is copied to clipboard and typed into active window.
-
-Usage: python3 push-to-talk.py [--model small] [--key cmd_r] [--no-type]
-
-Requires: mlx-whisper, sox, pynput, rumps
-"""
 
 import argparse
+import atexit
+import difflib
+import json
+import urllib.request
 import subprocess
 import tempfile
 import threading
@@ -19,7 +14,9 @@ import time
 import datetime
 import rumps
 import objc
-from AppKit import NSImage, NSImageSymbolConfiguration, NSStatusBar, NSMakeSize
+from AppKit import (
+    NSImage, NSImageSymbolConfiguration, NSStatusBar, NSMakeSize, NSColor,
+)
 from PyObjCTools import AppHelper
 from pynput import keyboard
 
@@ -27,7 +24,6 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 HISTORY_FILE = os.path.join(SCRIPT_DIR, "history.txt")
 VOCAB_FILE = os.path.join(SCRIPT_DIR, "vocabulary.txt")
 def sf_symbol(name, size=13):
-    """Create an NSImage from an SF Symbol, sized for the menu bar."""
     config = NSImageSymbolConfiguration.configurationWithPointSize_weight_(size, 0)
     img = NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, None)
     if img:
@@ -37,7 +33,6 @@ def sf_symbol(name, size=13):
     return img
 tmp_wav = os.path.join(tempfile.gettempdir(), "ptt_recording.wav")
 
-# Model repo mapping
 MODEL_REPOS = {
     "tiny": "mlx-community/whisper-tiny",
     "base": "mlx-community/whisper-base-mlx",
@@ -46,7 +41,6 @@ MODEL_REPOS = {
     "large": "mlx-community/whisper-large-v3-turbo",
 }
 
-# Whisper hallucination phrases to strip
 HALLUCINATIONS = [
     "thank you.", "thanks for watching.", "thank you for watching.",
     "subscribe.", "like and subscribe.", "so.", "you.",
@@ -55,13 +49,6 @@ HALLUCINATIONS = [
 
 
 def collapse_repetitions(text, run_limit=4):
-    """Drop runs of the same word repeated run_limit+ times in a row.
-
-    Whisper hallucinates degenerate output like "de de de de ..." (often when
-    the audio is silent/truncated). Such a run is removed entirely while any
-    surrounding real speech is preserved. Legitimate short repeats (e.g.
-    "no no no") are kept.
-    """
     words = text.split()
     out, i, n = [], 0, len(words)
     while i < n:
@@ -69,7 +56,6 @@ def collapse_repetitions(text, run_limit=4):
         j = i
         while j < n and words[j].lower().strip(".,!?;:¿¡\"'()[]…") == key:
             j += 1
-        # Drop the run only if it's a real word repeated past the limit.
         if not (key and (j - i) >= run_limit):
             out.extend(words[i:j])
         i = j
@@ -77,7 +63,6 @@ def collapse_repetitions(text, run_limit=4):
 
 
 def clean_text(text):
-    """Remove Whisper hallucinations and clean up output."""
     text = text.strip()
     lower = text.lower().strip()
     if lower in HALLUCINATIONS:
@@ -91,15 +76,23 @@ def clean_text(text):
 
 
 def beep(sound="Tink"):
-    """Play a macOS system sound."""
     subprocess.Popen(
         ["afplay", f"/System/Library/Sounds/{sound}.aiff"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
 
+def kill_stale_recordings():
+    try:
+        subprocess.run(
+            ["pkill", "-f", f"rec -q {tmp_wav}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        pass
+
+
 def load_vocabulary():
-    """Load vocabulary words from file (skip comments and blanks)."""
     if not os.path.exists(VOCAB_FILE):
         return ""
     words = []
@@ -112,12 +105,6 @@ def load_vocabulary():
 
 
 def get_recent_history(n=5):
-    """Get last N *clean* transcriptions as context.
-
-    Repetition hallucinations are stripped and degenerate/empty entries are
-    skipped so they can never feed back into the Whisper prompt (which would
-    prime even more repetition — a self-poisoning loop).
-    """
     if not os.path.exists(HISTORY_FILE):
         return ""
     with open(HISTORY_FILE) as f:
@@ -128,16 +115,14 @@ def get_recent_history(n=5):
         if not match:
             continue
         cleaned = collapse_repetitions(match.group(1)).strip()
-        # Skip anything that collapsed to nothing or has no real content.
         if len(cleaned.split()) < 2:
             continue
-        if not texts or texts[-1] != cleaned:  # drop consecutive duplicates
+        if not texts or texts[-1] != cleaned:
             texts.append(cleaned)
     return " ".join(texts[-n:])
 
 
 def build_initial_prompt():
-    """Build Whisper initial_prompt from vocabulary + recent history."""
     parts = []
     vocab = load_vocabulary()
     if vocab:
@@ -146,24 +131,69 @@ def build_initial_prompt():
     if history:
         parts.append(history)
     prompt = ". ".join(parts)
-    # Whisper initial_prompt has a ~224 token limit, keep it reasonable
     return prompt[:500] if prompt else ""
 
 
+OLLAMA_URL = "http://localhost:11434/api/chat"
+REFINE_MODEL = "qwen3.5:2b"
+REFINE_LOG = os.path.join(SCRIPT_DIR, "refine-log.txt")
+REFINE_MIN_SIMILARITY = 0.8
+REFINE_PROMPT = """És um corretor de texto ditado. Recebes uma transcrição de voz e devolves o MESMO texto, limpo.
+Regras:
+- Mantém a língua original. Nunca traduzas.
+- Mantém o sentido e as palavras. Não resumas, não acrescentes, não respondas ao conteúdo.
+- Corrige pontuação e maiúsculas.
+- Remove só hesitações e repetições sem sentido ("hã", "é...", palavras repetidas).
+Devolve apenas o texto corrigido, sem comentários."""
+
+
+def word_similarity(a, b):
+    wa, wb = re.findall(r"\w+", a.lower()), re.findall(r"\w+", b.lower())
+    return difflib.SequenceMatcher(None, wa, wb).ratio()
+
+
+def refine_text(raw, timeout=8):
+    body = json.dumps({
+        "model": REFINE_MODEL, "stream": False, "think": False, "keep_alive": "60m",
+        "options": {"temperature": 0},
+        "messages": [
+            {"role": "system", "content": REFINE_PROMPT},
+            {"role": "user", "content": raw},
+        ],
+    }).encode()
+    try:
+        req = urllib.request.Request(OLLAMA_URL, body, {"Content-Type": "application/json"})
+        out = json.load(urllib.request.urlopen(req, timeout=timeout))["message"]["content"].strip()
+    except Exception:
+        return raw, 0.0, False
+    sim = word_similarity(raw, out)
+    if not out or sim < REFINE_MIN_SIMILARITY:
+        return raw, sim, False
+    return out, sim, True
+
+
+MAX_RECORD_SECONDS = 300
+
+
 class PushToTalkApp(rumps.App):
-    def __init__(self, model="small", hotkey=keyboard.Key.cmd_r, auto_type=True):
+    def __init__(self, model="small", hotkey=keyboard.Key.cmd_r, auto_type=True,
+                 refine_key=keyboard.Key.alt_r):
         super().__init__("", quit_button=None)
-        # Set SF Symbol icon directly on the NSStatusItem
-        self._set_sf_icon("mic")
+        kill_stale_recordings()
+        AppHelper.callAfter(self._set_sf_icon, "mic")
         self.model = model
         self.model_repo = MODEL_REPOS.get(model, MODEL_REPOS["small"])
         self.hotkey = hotkey
+        self.refine_key = refine_key
+        self.active_key = None
+        self.refine = False
         self.auto_type = auto_type
         self.recording = False
         self.rec_process = None
         self.transcribing = False
+        self._rec_watchdog = None
+        atexit.register(self._cleanup_recording)
 
-        # Menu items
         self.status_item = rumps.MenuItem("Ready — Hold Right ⌘ to record")
         self.status_item.set_callback(None)
         self.last_text_item = rumps.MenuItem("Last: (nothing yet)")
@@ -174,6 +204,8 @@ class PushToTalkApp(rumps.App):
         )
         self.model_item = rumps.MenuItem(f"Model: {self.model}")
         self.model_item.set_callback(None)
+        self.refine_item = rumps.MenuItem(f"Right ⌥: Whisper + {REFINE_MODEL}")
+        self.refine_item.set_callback(None)
         self.edit_vocab_item = rumps.MenuItem(
             "Edit Vocabulary...",
             callback=self.edit_vocabulary,
@@ -194,6 +226,7 @@ class PushToTalkApp(rumps.App):
             None,
             self.type_toggle,
             self.model_item,
+            self.refine_item,
             None,
             self.edit_vocab_item,
             self.view_history_item,
@@ -202,19 +235,26 @@ class PushToTalkApp(rumps.App):
             self.quit_item,
         ]
 
-        # Start keyboard listener
         self.listener = keyboard.Listener(
             on_press=self.on_press, on_release=self.on_release
         )
         self.listener.daemon = True
         self.listener.start()
+        threading.Thread(target=refine_text, args=("teste",), daemon=True).start()
 
     def on_press(self, key):
-        if key == self.hotkey and not self.recording and not self.transcribing:
+        if key in (self.hotkey, self.refine_key) and not self.recording and not self.transcribing:
+            self.active_key = key
+            self.refine = key == self.refine_key
             self.start_recording()
+        elif self.recording and self.refine and key != self.refine_key:
+            if self._rec_watchdog:
+                self._rec_watchdog.cancel()
+                self._rec_watchdog = None
+            self._watchdog_abort()
 
     def on_release(self, key):
-        if key == self.hotkey and self.recording:
+        if key == self.active_key and self.recording:
             self.stop_and_transcribe()
 
     def start_recording(self):
@@ -226,19 +266,47 @@ class PushToTalkApp(rumps.App):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        self._rec_watchdog = threading.Timer(MAX_RECORD_SECONDS, self._watchdog_abort)
+        self._rec_watchdog.daemon = True
+        self._rec_watchdog.start()
         beep("Tink")
-        self._ui(icon="mic.fill", status="Recording... release to stop")
+        self._ui(state="recording", status="Recording... release to stop")
 
     def stop_and_transcribe(self):
         self.recording = False
         self.transcribing = True
+        if self._rec_watchdog:
+            self._rec_watchdog.cancel()
+            self._rec_watchdog = None
         if self.rec_process:
             self.rec_process.terminate()
             self.rec_process.wait()
             self.rec_process = None
         beep("Pop")
-        self._ui(icon="ellipsis.circle", status="Transcribing...")
+        self._ui(state="transcribing", status="Transcribing...")
         threading.Thread(target=self.transcribe, daemon=True).start()
+
+    def _watchdog_abort(self):
+        if not self.recording:
+            return
+        self.recording = False
+        if self.rec_process:
+            try:
+                self.rec_process.terminate()
+                self.rec_process.wait(timeout=2)
+            except Exception:
+                pass
+            self.rec_process = None
+        self._ui(state="idle", status="Ready — Hold Right ⌘ to record")
+
+    def _cleanup_recording(self):
+        if self.rec_process:
+            try:
+                self.rec_process.terminate()
+                self.rec_process.wait(timeout=2)
+            except Exception:
+                pass
+            self.rec_process = None
 
     def transcribe(self):
         if not os.path.exists(tmp_wav):
@@ -246,11 +314,8 @@ class PushToTalkApp(rumps.App):
             return
         try:
             prompt = build_initial_prompt()
-            # Escape single quotes for the inline python command
             safe_prompt = prompt.replace("'", "\\'")
 
-            # condition_on_previous_text=False stops Whisper from looping on
-            # its own output within a clip (another repetition source).
             if safe_prompt:
                 whisper_cmd = f"import mlx_whisper; r = mlx_whisper.transcribe('{tmp_wav}', initial_prompt='{safe_prompt}', condition_on_previous_text=False, path_or_hf_repo='{self.model_repo}'); print(r['text'])"
             else:
@@ -266,17 +331,25 @@ class PushToTalkApp(rumps.App):
                 self.finish("No speech detected")
                 return
 
-            # Copy to clipboard
+            if self.refine:
+                self._ui(status=f"Refining with {REFINE_MODEL}...")
+                raw, t0 = text, time.time()
+                text, sim, used = refine_text(raw)
+                with open(REFINE_LOG, "a") as f:
+                    f.write(
+                        f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] "
+                        f"{time.time() - t0:.2f}s sim={sim:.2f} "
+                        f"{'QWEN' if used else 'FALLBACK'}\n"
+                        f"  whisper: {raw}\n  final:   {text}\n"
+                    )
+
             subprocess.run(["pbcopy"], input=text.encode(), check=True)
 
-            # Auto-type (Quartz CGEvents are thread-safe; OK off the main thread)
             if self.auto_type:
                 self.type_text(text)
 
-            # Save to history
             self.save_history(text)
 
-            # All AppKit UI updates must happen on the main thread.
             AppHelper.callAfter(self._on_transcribed, text)
 
         except subprocess.TimeoutExpired:
@@ -285,26 +358,26 @@ class PushToTalkApp(rumps.App):
             self.finish(f"Error: {e}")
 
     def _on_transcribed(self, text):
-        """Main-thread UI updates after a successful transcription."""
-        rumps.notification(
-            "Transcribed",
-            f"{'Typed + ' if self.auto_type else ''}Copied to clipboard",
-            text,
-        )
         self.last_text_item.title = (
             f"Last: {text[:60]}{'...' if len(text) > 60 else ''}"
         )
         self.finish("Ready — Hold Right ⌘ to record")
+        try:
+            rumps.notification(
+                "Transcribed",
+                f"{'Typed + ' if self.auto_type else ''}Copied to clipboard",
+                text,
+            )
+        except Exception:
+            pass
 
     def type_text(self, text):
-        """Simulate Cmd+V using Quartz CGEvents (no osascript needed)."""
         time.sleep(0.2)
         try:
             from Quartz import (
                 CGEventCreateKeyboardEvent, CGEventSetFlags,
                 CGEventPost, kCGHIDEventTap, kCGEventFlagMaskCommand,
             )
-            # Key code 9 = 'v'
             cmd_down = CGEventCreateKeyboardEvent(None, 9, True)
             cmd_up = CGEventCreateKeyboardEvent(None, 9, False)
             CGEventSetFlags(cmd_down, kCGEventFlagMaskCommand)
@@ -312,7 +385,6 @@ class PushToTalkApp(rumps.App):
             CGEventPost(kCGHIDEventTap, cmd_down)
             CGEventPost(kCGHIDEventTap, cmd_up)
         except Exception:
-            # Fallback to osascript
             subprocess.run(
                 ["/usr/bin/osascript", "-e",
                  'tell application "System Events" to keystroke "v" using command down'],
@@ -326,54 +398,57 @@ class PushToTalkApp(rumps.App):
 
     def finish(self, status):
         self.transcribing = False
-        self._ui(icon="mic", status=status)
+        self._ui(state="idle", status=status)
 
-    def _ui(self, icon=None, status=None):
-        """Schedule a UI update on the main thread.
+    def _ui(self, state=None, status=None):
+        AppHelper.callAfter(self._apply_ui, state, status)
 
-        AppKit objects (the status item, its button/image) may only be touched
-        from the main thread. on_press/on_release run on the pynput listener
-        thread and transcribe() runs on a worker thread, so every UI mutation
-        is marshalled here via the main run loop.
-        """
-        AppHelper.callAfter(self._apply_ui, icon, status)
-
-    def _apply_ui(self, icon, status):
-        if icon is not None:
-            self._set_sf_icon(icon)
+    def _apply_ui(self, state, status):
+        if state is not None:
+            self._set_state_tint(state)
         if status is not None:
             self.status_item.title = status
 
+    _STATE_COLORS = {
+        "recording": "systemRedColor",
+        "transcribing": "systemOrangeColor",
+    }
+
+    def _set_state_tint(self, state):
+        selector = self._STATE_COLORS.get(state)
+        color = getattr(NSColor, selector)() if selector else None
+        try:
+            self._nsapp.nsstatusitem.button().setContentTintColor_(color)
+        except Exception:
+            pass
+
     def _set_sf_icon(self, symbol_name):
-        """Set menu bar icon to an SF Symbol."""
         img = sf_symbol(symbol_name)
         if img:
             try:
                 self._nsapp.nsstatusitem.button().setImage_(img)
             except Exception:
-                # App not fully initialized yet, use title fallback
-                self.title = symbol_name
+                pass
 
     def toggle_type(self, sender):
         self.auto_type = not self.auto_type
         sender.title = f"Auto-Type: {'On' if self.auto_type else 'Off'}"
 
     def edit_vocabulary(self, _):
-        """Open vocabulary file in default text editor."""
         subprocess.Popen(["open", "-e", VOCAB_FILE])
 
     def view_history(self, _):
-        """Open history file in default text editor."""
-        # Create if doesn't exist
         if not os.path.exists(HISTORY_FILE):
             open(HISTORY_FILE, "w").close()
         subprocess.Popen(["open", "-e", HISTORY_FILE])
 
     def open_folder(self, _):
-        """Open the app folder in Finder."""
         subprocess.Popen(["open", SCRIPT_DIR])
 
     def quit_app(self, _):
+        if self._rec_watchdog:
+            self._rec_watchdog.cancel()
+        self._cleanup_recording()
         rumps.quit_application()
 
 
