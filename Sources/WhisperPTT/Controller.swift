@@ -172,7 +172,7 @@ final class Controller {
             }
         }
         nextReq += 1
-        let req: [String: Any] = ["id": nextReq, "audio": file.path, "prompt": prompt, "language": dd.language ?? NSNull()]
+        let req: [String: Any] = ["id": nextReq, "audio": file.path, "prompt": prompt, "language": dd.language ?? NSNull(), "fast": !isFinal]
         let length = slice.samples.count
         guard worker.send(req, timeout: 10 + Double(length) / Double(sampleRate)) else {
             if isFinal { finalFile = file; failFinal("o worker não recebeu o pedido") } else { delete(file) }

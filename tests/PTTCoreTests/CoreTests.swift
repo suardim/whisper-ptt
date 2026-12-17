@@ -273,3 +273,15 @@ private func samples(_ seconds: Double) -> [Float] { Array(repeating: 0.1, count
     s.handle(.release(heldSeconds: 1))
     #expect(!s.acceptsLive(for: b))
 }
+
+@Test func liveNeverClosesBeforeLanguageIsKnown() {
+    var d = Dictation(id: UUID())
+    d.append(samples(3))
+    var s = d.liveSlice()
+    d.applyLive(reply("Hallo. Welt", [("Hallo.", 1), ("Welt", 2)], language: "de"), origin: s.origin, length: s.samples.count)
+    d.append(samples(1))
+    s = d.liveSlice()
+    d.applyLive(reply("Hallo. Welt da", [("Hallo.", 1), ("Welt da", 3)], language: "de"), origin: s.origin, length: s.samples.count)
+    #expect(d.committed.isEmpty)
+    #expect(d.start == 0)
+}

@@ -7,13 +7,17 @@ import numpy as np
 REPO = "mlx-community/whisper-large-v3-turbo"
 
 
-def transcribe(audio, prompt=None, language=None):
+def transcribe(audio, prompt=None, language=None, fast=False):
+    seconds = min(len(audio) / 16000, 30)
+    options = {"temperature": 0.0} if fast else {}
     r = mlx_whisper.transcribe(
         audio,
         path_or_hf_repo=REPO,
         initial_prompt=prompt or None,
         language=language,
         condition_on_previous_text=False,
+        sample_len=min(224, int(32 + 10 * seconds)),
+        **options,
     )
     return {
         "text": r["text"].strip(),
@@ -44,7 +48,7 @@ def main():
             continue
         try:
             audio = np.fromfile(req["audio"], dtype="<f4")
-            send({"id": rid, **transcribe(audio, req.get("prompt"), req.get("language"))})
+            send({"id": rid, **transcribe(audio, req.get("prompt"), req.get("language"), bool(req.get("fast")))})
         except Exception as e:
             send({"id": rid, "error": str(e)})
 

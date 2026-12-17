@@ -49,6 +49,7 @@ public struct Dictation {
     public mutating func applyLive(_ r: Reply, origin: Int, length: Int) {
         learnLanguage(r, length: length)
         let cur = absoluteSegments(r.segments, origin: origin)
+        guard language != nil else { prev = cur; return }
         let (closed, rest) = closedSegments(prev: prev, cur: cur, sentEnd: origin + length)
         committed += closed.map(\.text)
         if let last = closed.last { start = last.end }
