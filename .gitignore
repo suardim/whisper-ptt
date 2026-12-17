@@ -2,5 +2,7 @@ __pycache__/
 *.pyc
 .DS_Store
 history.txt
+.build/
+.swiftpm/
 refine-log.txt
 history.txt.bak
