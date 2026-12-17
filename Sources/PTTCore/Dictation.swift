@@ -25,6 +25,8 @@ public struct Dictation {
     public private(set) var mode = Mode.cauda
     public private(set) var finalFailures = 0
     public private(set) var sealed = false
+    public private(set) var shown = ""
+    public private(set) var stableWords = 0
     var prev: [Segment] = []
     var lastLive = 0
 
@@ -59,11 +61,23 @@ public struct Dictation {
     public mutating func applyLive(_ r: Reply, origin: Int, length: Int) {
         learnLanguage(r, length: length)
         let cur = absoluteSegments(r.segments, origin: origin)
-        guard language != nil else { prev = cur; return }
-        let (closed, rest) = closedSegments(prev: prev, cur: cur, sentEnd: origin + length)
-        committed += closed.map(\.text)
-        if let last = closed.last { start = last.end }
-        prev = rest
+        if language == nil {
+            prev = cur
+        } else {
+            let (closed, rest) = closedSegments(prev: prev, cur: cur, sentEnd: origin + length)
+            committed += closed.map(\.text)
+            if let last = closed.last { start = last.end }
+            prev = rest
+        }
+        let text = (committed + prev.map(\.text)).joined(separator: " ")
+        let committedWords = committed.joined(separator: " ").split(whereSeparator: \.isWhitespace).count
+        stableWords = max(stablePrefix(shown, text), committedWords)
+        shown = text
+    }
+
+    public var display: (white: String, grey: String) {
+        let words = shown.split(whereSeparator: \.isWhitespace)
+        return (words.prefix(stableWords).joined(separator: " "), words.dropFirst(stableWords).joined(separator: " "))
     }
 
     public mutating func finish(_ r: Reply, length: Int, vocabulary: Vocabulary) -> String? {
