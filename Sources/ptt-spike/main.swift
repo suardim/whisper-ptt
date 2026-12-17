@@ -53,6 +53,9 @@ for wav in wavs {
         "promptTokens": options.promptTokens?.count ?? 0,
         "words": text.split(separator: " ").count,
         "text": text,
+        "segments": results.flatMap(\.segments).map {
+            String(format: "%.1f-%.1f t=%.1f lp=%.2f cr=%.2f ns=%.2f", $0.start, $0.end, $0.temperature, $0.avgLogprob, $0.compressionRatio, $0.noSpeechProb)
+        },
     ]
     let data = try JSONSerialization.data(withJSONObject: line, options: [.sortedKeys, .withoutEscapingSlashes])
     print(String(decoding: data, as: UTF8.self))
