@@ -36,6 +36,7 @@ final class Controller {
     private var pressPID: pid_t?
     private var releaseFocus: AXUIElement?
     private var releasedAt = Date()
+    private var releaseClipboard = 0
     private var waitStartedAt: Date?
     private var esperaMs = 0
     private var finalStartedAt: Date?
@@ -169,6 +170,7 @@ final class Controller {
         recorder.stop()
         play("Pop")
         releasedAt = Date()
+        releaseClipboard = NSPasteboard.general.changeCount
         releaseFocus = focusedElement()
         if releaseFocus == nil { store.log("foco indisponível ao largar; só confere a app da frente") }
         if inFlight != nil { waitStartedAt = releasedAt }
@@ -318,7 +320,7 @@ final class Controller {
             return
         }
         session.handle(.finalText(dd.id, empty: false))
-        let written = copyToClipboard(text)
+        let written = NSPasteboard.general.changeCount == releaseClipboard ? copyToClipboard(text) : -1
         let front = pressPID
         delivering = (dd.id, text)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {

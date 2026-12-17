@@ -34,7 +34,7 @@ public func clean(_ text: String, isLast: Bool) -> String {
         let lower = t.lowercased()
         if hallucinations.contains(lower) { return "" }
         if let phrase = hallucinations.filter({ $0.split(separator: " ").count >= 3 }).sorted(by: { $0.count > $1.count })
-            .first(where: { lower.hasSuffix($0) && lower.dropLast($0.count).last?.isWhitespace == true }) {
+            .first(where: { lower.hasSuffix($0) && lower.dropLast($0.count).trimmingCharacters(in: .whitespaces).last.map { ".!?".contains($0) } == true }) {
             t = String(t.dropLast(phrase.count)).trimmingCharacters(in: .whitespaces)
         }
     }
