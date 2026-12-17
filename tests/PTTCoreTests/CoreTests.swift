@@ -637,3 +637,9 @@ private struct DiskFull: Error {}
     #expect(!refineGuard(raw: "manda a Ana e o Luís para a reunião de amanhã", out: "Manda a Ana o Luís para a reunião de amanhã.").accepted)
     #expect(refineGuard(raw: "tipo hã eu queria eu queria marcar a reunião né", out: "Eu queria marcar a reunião.").accepted)
 }
+
+@Test func refineGuardOnlyDeletesAdjacentStuttersAndClearFillers() {
+    #expect(!refineGuard(raw: "transfere um euro para a Ana", out: "Transfere euro para a Ana.").accepted)
+    #expect(!refineGuard(raw: "a Rita paga e a Ana recebe", out: "A Rita paga e Ana recebe.").accepted)
+    #expect(refineGuard(raw: "hã eu queria eu queria marcar a a reunião", out: "Eu queria marcar a reunião.").accepted)
+}
