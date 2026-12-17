@@ -41,7 +41,9 @@ echo "ok: app montada e assinada em $TMPD"
 osascript -e "tell application \"System Events\" to delete (every login item whose path is \"$START\")"
 echo "ok: start.command fora dos Login Items"
 
+COPIED=()
 rollback() {
+  for F in "${COPIED[@]}"; do rm -f "$DATA/$F"; done
   osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$START\", hidden:false}" || true
   (cd "$SRC" && nohup "$PY" push-to-talk.py --model large >/dev/null 2>&1 &)
   echo "falhou: Python reposto" >&2
@@ -56,6 +58,7 @@ pkill -f 'rec -q .*ptt_recording.wav' || true
 for F in vocabulary.txt history.txt; do
   if [ ! -e "$DATA/$F" ] && [ -e "$SRC/$F" ]; then
     cp "$SRC/$F" "$DATA/$F"
+    COPIED+=("$F")
     echo "copiado para dados: $F"
   fi
 done

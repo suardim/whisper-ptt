@@ -28,7 +28,7 @@ if pgrep -x WhisperPTT >/dev/null; then
   fi
 fi
 pkill -f push-to-talk.py || true
-trap 'pgrep -f push-to-talk.py >/dev/null || (cd "$SRC" && nohup "$PY" push-to-talk.py --model large >/dev/null 2>&1 &)' EXIT
+trap 'pgrep -f 'push-to-talk.py --model' >/dev/null || (cd "$SRC" && nohup "$PY" push-to-talk.py --model large >/dev/null 2>&1 &)' EXIT
 pkill -f 'rec -q .*ptt_recording.wav' || true
 
 for F in vocabulary.txt history.txt; do
