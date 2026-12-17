@@ -388,6 +388,10 @@ final class Controller {
         delivering = (dd.id, text)
         refineStartedAt = Date()
         refinement.final(dd.mode == .cauda ? sentences(text) : [text], now: Date())
+        let id = dd.id
+        Timer.scheduledTimer(withTimeInterval: max(0, refinement.deadline?.timeIntervalSinceNow ?? 0), repeats: false) { _ in
+            MainActor.assumeIsolated { self.refineDeadline(id) }
+        }
         menu.setStatus("A rever com o Qwen…")
         panel.show(.refining(since: releasedAt, marked: markChanges(raw: text, out: text)))
         refineStep()

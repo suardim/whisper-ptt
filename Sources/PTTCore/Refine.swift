@@ -1,6 +1,7 @@
 import Foundation
 
 public let refineDeadlineSeconds = 1.5
+public let refineFinalGraceSeconds = 1.0
 public let refineLiveTimeout = 8.0
 
 public enum RefineReason: String, Sendable { case qwen = "QWEN", fallback = "FALLBACK", prazo = "PRAZO" }
@@ -114,6 +115,7 @@ public struct Refinement: Sendable {
     public mutating func final(_ texts: [String], now: Date) {
         pieces = texts
         queue = []
+        deadline = max(deadline ?? now, now.addingTimeInterval(refineFinalGraceSeconds))
         enqueue(texts)
         expire(now: now)
     }

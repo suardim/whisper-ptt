@@ -174,3 +174,13 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     #expect(v.learn("Any, H, Any", "n8n") != nil)
     #expect(v.apply("Usa o Any H Any e o any, h, any.") == "Usa o n8n e o n8n.")
 }
+
+@Test func qwenGetsTimeEvenWhenWhisperFinishesAfterTheReleaseDeadline() {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    var r = Refinement()
+    r.release(at: t0)
+    r.final(["Uma frase curta."], now: t0.addingTimeInterval(1.6))
+    #expect(r.next(now: t0.addingTimeInterval(1.6)) == "Uma frase curta.")
+    #expect(!r.isDone(now: t0.addingTimeInterval(2.0)))
+    #expect(r.isDone(now: t0.addingTimeInterval(2.7)))
+}
