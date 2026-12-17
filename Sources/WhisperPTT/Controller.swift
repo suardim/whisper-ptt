@@ -451,6 +451,14 @@ final class Controller {
             if let l = try store.learn(old, new) {
                 learned = l
                 pasted?.notice = .learned(from: old.trimmingCharacters(in: .punctuationCharacters), to: new.trimmingCharacters(in: .whitespacesAndNewlines))
+                if let p = pasted {
+                    let fixed = store.vocabulary().apply(p.text)
+                    if fixed != p.text {
+                        pasted?.text = fixed
+                        pasted?.marked = []
+                        _ = copyToClipboard(fixed)
+                    }
+                }
             }
         } catch {
             store.log("dicionário falhou: \(error)")
