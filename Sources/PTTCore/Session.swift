@@ -7,6 +7,7 @@ public enum State: Equatable, Sendable {
     case idle
     case recording(Key, UUID)
     case finalizing(Key, UUID)
+    case refining(UUID)
     case pasting(UUID)
     case pasted(UUID)
     case copied(UUID)
@@ -19,6 +20,7 @@ public enum Event: Equatable, Sendable {
     case release(heldSeconds: Double)
     case watchdog(UUID)
     case finalText(UUID, empty: Bool)
+    case refined(UUID)
     case gaveUp(UUID)
     case pasteSent(UUID)
     case copiedOnly(UUID)
@@ -45,8 +47,10 @@ public struct Session: Sendable {
             state = held < minHoldSeconds ? .idle : .finalizing(k, id)
         case (.recording(_, let id), .watchdog(let w)) where id == w:
             state = .idle
-        case (.finalizing(_, let id), .finalText(let f, let empty)) where id == f:
-            state = empty ? .idle : .pasting(id)
+        case (.finalizing(let k, let id), .finalText(let f, let empty)) where id == f:
+            state = empty ? .idle : k == .option ? .refining(id) : .pasting(id)
+        case (.refining(let id), .refined(let r)) where id == r:
+            state = .pasting(id)
         case (.finalizing(_, let id), .gaveUp(let g)) where id == g:
             state = .idle
         case (.pasting(let id), .pasteSent(let p)) where id == p:
@@ -66,7 +70,7 @@ public struct Session: Sendable {
 
     public var activeDictation: UUID? {
         switch state {
-        case .recording(_, let id), .finalizing(_, let id), .pasting(let id): id
+        case .recording(_, let id), .finalizing(_, let id), .refining(let id), .pasting(let id): id
         default: nil
         }
     }

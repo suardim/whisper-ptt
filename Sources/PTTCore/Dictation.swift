@@ -94,6 +94,10 @@ public struct Dictation {
         return vocabulary.apply(clean(r.text, isLast: true))
     }
 
+    public func closedSentences(vocabulary: Vocabulary) -> [String] {
+        sentences(vocabulary.apply(clean(committed.joined(separator: " "), isLast: false)))
+            .filter { ".?!".contains($0.last!) }
+    }
     public mutating func finalFailed() -> Bool {
         finalFailures += 1
         return finalFailures >= maxFinalFailures

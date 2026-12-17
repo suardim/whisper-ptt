@@ -6,7 +6,7 @@ let hallucinations = [
     "the end.", "bye.", "goodbye.",
 ]
 
-private let negations: Set<String> = ["não", "nao", "nunca", "nem", "no", "not", "never"]
+let negations: Set<String> = ["não", "nao", "nunca", "nem", "no", "not", "never"]
 
 private let edgePunctuation = CharacterSet(charactersIn: ".,!?;:¿¡\"'()[]…")
 
