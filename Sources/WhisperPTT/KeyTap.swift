@@ -9,6 +9,9 @@ final class KeyTap {
     var onPress: (Key) -> Void = { _ in }
     var onRelease: (Key) -> Void = { _ in }
     var onOther: () -> Void = {}
+    var onEscape: () -> Void = {}
+    var isLocked: () -> Bool = { false }
+    var overPanel: () -> Bool = { false }
     private var tap: CFMachPort?
     private var held: Set<Key> = []
 
@@ -43,6 +46,11 @@ final class KeyTap {
             return
         }
         if event.getIntegerValueField(.eventSourceUserData) == ownEventMarker { return }
+        if type == .leftMouseDown, overPanel() { return }
+        if type == .keyDown, isLocked(), event.getIntegerValueField(.keyboardEventKeycode) == 53 {
+            onEscape()
+            return
+        }
         guard type == .flagsChanged, let key = Key(keycode: event.getIntegerValueField(.keyboardEventKeycode)) else {
             onOther()
             return
