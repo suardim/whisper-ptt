@@ -139,7 +139,7 @@ final class PanelView: NSVisualEffectView {
         let out = NSMutableAttributedString(string: t.0, attributes: attrs.merging([.foregroundColor: NSColor.labelColor]) { $1 })
         if !t.1.isEmpty {
             out.append(NSAttributedString(string: (t.0.isEmpty ? "" : " ") + t.1,
-                                          attributes: attrs.merging([.foregroundColor: NSColor.systemGray]) { $1 }))
+                                          attributes: attrs.merging([.foregroundColor: NSColor.labelColor.withAlphaComponent(0.7)]) { $1 }))
         }
         body.textStorage?.setAttributedString(out)
         body.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude)
