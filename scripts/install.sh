@@ -7,8 +7,9 @@ DATA=${WP_DATA:-$HOME/Library/Application Support/whisper-ptt}
 PY=/Users/user/.pyenv/versions/3.11.9/bin/python3
 ID=com.suardim.whisper-ptt
 UIDN=$(id -u)
-START="$SRC/start.command"
 PLIST="$AGENTS/$ID.plist"
+[ -d "$SRC/.git" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
+case "$APPS" in *[\&\<\>]*) echo "caminho com & < >: $APPS" >&2; exit 1 ;; esac
 
 quit_app() {
   if pgrep -x WhisperPTT >/dev/null; then
@@ -23,7 +24,7 @@ quit_app() {
 }
 
 MODEL=$(sed -n 's/^REPO = "\(.*\)"$/\1/p' "$SRC/worker/transcribe.py")
-HF_HUB_OFFLINE=1 "$PY" -I -c 'import sys, mlx_whisper; from huggingface_hub import snapshot_download as s; s(sys.argv[1], local_files_only=True)' "$MODEL"
+HF_HUB_OFFLINE=1 "$PY" -I -c 'import sys, mlx_whisper; from huggingface_hub import snapshot_download as s; import pathlib; p = pathlib.Path(s(sys.argv[1], local_files_only=True)); assert any(p.glob("weights.*")), "faltam os pesos"' "$MODEL"
 echo "ok: $PY importa mlx_whisper e $MODEL está em cache"
 
 mkdir -p "$APPS" "$AGENTS" "$DATA"
@@ -32,6 +33,9 @@ trap 'rm -rf "$TMPD"' EXIT
 zsh "$SRC/scripts/build-app.sh" WhisperPTT "$ID" "$TMPD/WhisperPTT.app"
 codesign --verify --strict "$TMPD/WhisperPTT.app"
 echo "ok: app montada e assinada em $TMPD"
+
+osascript -e "tell application \"System Events\" to delete (every login item whose path ends with \"whisper-ptt/start.command\")"
+echo "ok: start.command fora dos Login Items"
 
 launchctl bootout "gui/$UIDN/$ID" 2>/dev/null || true
 quit_app
@@ -52,8 +56,6 @@ for F in vocabulary.txt history.txt; do
     echo "copiado para dados: $F"
   fi
 done
-
-osascript -e "tell application \"System Events\" to delete (every login item whose path is \"$START\")"
 
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

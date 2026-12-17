@@ -8,6 +8,7 @@ ID=com.suardim.whisper-ptt
 UIDN=$(id -u)
 START="$SRC/start.command"
 PLIST="$AGENTS/$ID.plist"
+[ -d "$SRC/.git" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
 
 launchctl bootout "gui/$UIDN/$ID" 2>/dev/null || true
 rm -f "$PLIST"
@@ -30,15 +31,19 @@ pkill -f 'rec -q .*ptt_recording.wav' || true
 for F in vocabulary.txt history.txt; do
   if [ -e "$DATA/$F" ]; then
     cp "$DATA/$F" "$SRC/$F"
+    mv "$DATA/$F" "$DATA/$F.devolvido-$(date +%Y%m%d%H%M%S)"
     echo "devolvido ao repo: $F"
   fi
 done
 
-LOGIN=$(osascript -e 'tell application "System Events" to get path of every login item')
-case "$LOGIN" in
-  *"$START"*) ;;
-  *) osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$START\", hidden:false}" ;;
-esac
+if LOGIN=$(osascript -e 'tell application "System Events" to get path of every login item'); then
+  case "$LOGIN" in
+    *"$START"*) ;;
+    *) osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$START\", hidden:false}" || echo "aviso: não consegui repor start.command nos Login Items; junta-o à mão" >&2 ;;
+  esac
+else
+  echo "aviso: sem acesso aos Login Items; junta start.command à mão" >&2
+fi
 
 (cd "$SRC" && nohup "$PY" push-to-talk.py --model large >/dev/null 2>&1 &)
 echo "ok: Python a arrancar a partir de $SRC"
