@@ -10,6 +10,11 @@ private struct InFlight {
     let length: Int
 }
 
+private struct Unsaved {
+    let audio: [Float]
+    let file: URL?
+}
+
 private let readyText = "Pronto — mantém ⌘ direito"
 
 @MainActor
@@ -34,7 +39,7 @@ final class Controller {
     private var esperaMs = 0
     private var finalStartedAt: Date?
     private var workerError = ""
-    private var unsaved: [UUID: [Float]] = [:]
+    private var unsaved: [UUID: Unsaved] = [:]
     private var missing: [Permission]?
 
     init(script: String) {
@@ -62,6 +67,23 @@ final class Controller {
     func stop() {
         recorder.stop()
         worker.stop()
+        for (id, u) in unsaved {
+            guard saveOnExit(id, u.audio) else { continue }
+            if let file = u.file { delete(file) }
+        }
+    }
+
+    private func saveOnExit(_ id: UUID, _ audio: [Float]) -> Bool {
+        for folder in [store.failedDir, store.tempFailedDir] {
+            do {
+                try store.saveFailed(id, audio, in: folder)
+                store.log("ditado \(id) guardado ao sair em \(folder.path)")
+                return true
+            } catch {
+                store.log("guardar o ditado \(id) ao sair falhou em \(folder.path): \(error)")
+            }
+        }
+        return false
     }
 
     private func refreshPermissions() {
@@ -251,7 +273,7 @@ final class Controller {
             menu.setStatus("Ditado guardado em falhados/ — erro: \(workerError)")
         } catch {
             store.log("falhados/ falhou: \(error)")
-            unsaved[dd.id] = dd.audio
+            unsaved[dd.id] = Unsaved(audio: dd.audio, file: finalFile)
             menu.setRetry(true)
             menu.setStatus("Não consegui guardar o ditado — erro: \(workerError)")
         }
@@ -259,9 +281,10 @@ final class Controller {
     }
 
     private func retrySave() {
-        for (id, audio) in unsaved {
+        for (id, u) in unsaved {
             do {
-                try store.saveFailed(id, audio)
+                try store.saveFailed(id, u.audio)
+                if let file = u.file { delete(file) }
                 unsaved[id] = nil
             } catch {
                 store.log("falhados/ falhou de novo: \(error)")

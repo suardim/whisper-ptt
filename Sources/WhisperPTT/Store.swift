@@ -9,6 +9,7 @@ struct Store {
     var timingsURL: URL { dir.appendingPathComponent("timings.csv") }
     var logURL: URL { dir.appendingPathComponent("worker.log") }
     var failedDir: URL { dir.appendingPathComponent("falhados") }
+    var tempFailedDir: URL { URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("whisper-ptt-falhados") }
 
     init() {
         try? Self.privateDirectory(dir)
@@ -60,9 +61,10 @@ struct Store {
         }
     }
 
-    func saveFailed(_ id: UUID, _ audio: [Float]) throws {
-        try Self.privateDirectory(failedDir)
-        let file = failedDir.appendingPathComponent("\(id.uuidString).f32")
+    func saveFailed(_ id: UUID, _ audio: [Float], in folder: URL? = nil) throws {
+        let folder = folder ?? failedDir
+        try Self.privateDirectory(folder)
+        let file = folder.appendingPathComponent("\(id.uuidString).f32")
         try f32Data(audio).write(to: file, options: .atomic)
         chmod(file.path, 0o600)
     }
