@@ -62,7 +62,7 @@ private final class WordTextView: NSTextView {
 @MainActor
 final class PanelView: NSVisualEffectView, NSTextViewDelegate {
     var onWord: (String, NSRange) -> Void = { _, _ in }
-    var onCommit: (String, String) -> Void = { _, _ in }
+    var onCommit: (String, String, String) -> Void = { _, _, _ in }
     var onCancel: () -> Void = {}
     var onUndo: () -> Void = {}
     private var editRange: NSRange?
@@ -181,7 +181,7 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
             notice = n
             body.onClick = { [unowned self] a, b in
                 let s = body.string
-                let r1 = wordRange(in: s, at: min(a, b)), r2 = wordRange(in: s, at: max(a, b))
+                let r1 = wordRange(in: s, at: min(a, b)), r2 = wordRange(in: s, at: max(a, b)) ?? wordRange(in: s, at: max(a, b) - 1)
                 guard let first = r1 ?? r2, let last = r2 ?? r1 else { return }
                 onWord(s, NSUnionRange(first, last))
             }
@@ -268,7 +268,7 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard let e = editRange else { return false }
         if selector == #selector(NSResponder.insertNewline(_:)) {
-            onCommit(editOriginal, (body.string as NSString).substring(with: e))
+            onCommit(editOriginal, (body.string as NSString).substring(with: e), body.string)
         } else if selector == #selector(NSResponder.cancelOperation(_:)) {
             onCancel()
         } else {

@@ -25,8 +25,12 @@ private func entry<S: StringProtocol>(_ raw: S) -> Entry? {
     return word.isEmpty || rep.isEmpty ? nil : .rule(Rule(word: word, replacement: rep))
 }
 private func letters(_ s: String) -> Int { s.filter(\.isLetter).count }
-private func phraseWords(_ s: String) -> [Substring] { s.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }) }
-private func phraseKey(_ s: String) -> String { phraseWords(s.lowercased()).joined(separator: " ") }
+private func phraseWords(_ s: String) -> [String] {
+    s.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .punctuationCharacters) }.filter { !$0.isEmpty }
+}
+private func rulePattern(_ word: String) -> String {
+    phraseWords(word).map(NSRegularExpression.escapedPattern(for:)).joined(separator: "[^\\p{L}\\p{N}_]+")
+}
 public struct Vocabulary {
     public private(set) var manual: String
     public private(set) var learned: [String]
@@ -61,7 +65,8 @@ public struct Vocabulary {
     public mutating func learn(_ clicked: String, _ typed: String) -> Learned? {
         let word = phraseWords(clicked).joined(separator: " ")
         let replacement = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !word.isEmpty, !replacement.isEmpty else { return nil }
+        guard !word.isEmpty, !replacement.isEmpty, !replacement.contains("=>"),
+              !replacement.contains(where: \.isNewline) else { return nil }
         var lines = learned
         let known = (terms + learnedTerms).map { $0.lowercased() }
         if letters(replacement) >= 4, !known.contains(replacement.lowercased()) { lines.append(replacement) }
@@ -83,25 +88,31 @@ public struct Vocabulary {
     }
     public mutating func undo(_ l: Learned) {
         var now = learned
-        now.removeAll { l.after.contains($0) && !l.before.contains($0) }
-        for (i, line) in l.before.enumerated() where !now.contains(line) { now.insert(line, at: min(i, now.count)) }
+        for line in l.after where !l.before.contains(line) {
+            if let i = now.lastIndex(of: line) { now.remove(at: i) }
+        }
+        for (i, line) in l.before.enumerated() where !l.after.contains(line) && !now.contains(line) {
+            now.insert(line, at: min(i, now.count))
+        }
         learned = now
     }
     public func apply(_ text: String) -> String {
-        var byWord: [String: String] = [:]
-        for r in rules + learnedRules { byWord[phraseKey(r.word)] = r.replacement }
-        guard !byWord.isEmpty else { return text }
-        let alternatives = byWord.keys.sorted { $0.count > $1.count }
-            .map { $0.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[^\\p{L}\\p{N}_]+") }
+        var latest: [String: Rule] = [:]
+        for r in rules + learnedRules { latest[phraseWords(r.word.lowercased()).joined(separator: " ")] = r }
+        let all = latest.values.sorted { $0.word.count != $1.word.count ? $0.word.count > $1.word.count : $0.word < $1.word }
+        guard !all.isEmpty else { return text }
+        let edge = (lead: "(?<![\\p{L}\\p{N}_])", trail: "(?![\\p{L}\\p{N}_])")
+        let matchers = all.map { r in (r, try! NSRegularExpression(pattern: "^\(rulePattern(r.word))$", options: [.caseInsensitive])) }
         let regex = try! NSRegularExpression(
-            pattern: "(?<![\\p{L}\\p{N}_])(?:\(alternatives.joined(separator: "|")))(?![\\p{L}\\p{N}_])",
+            pattern: edge.lead + "(?:" + all.map { rulePattern($0.word) }.joined(separator: "|") + ")" + edge.trail,
             options: [.caseInsensitive])
         let ns = text as NSString
         var out = ""
         var last = 0
         for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let hit = ns.substring(with: m.range)
             out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-            out += byWord[phraseKey(ns.substring(with: m.range))] ?? ns.substring(with: m.range)
+            out += matchers.first { $0.1.firstMatch(in: hit, range: NSRange(location: 0, length: (hit as NSString).length)) != nil }?.0.replacement ?? hit
             last = m.range.location + m.range.length
         }
         return out + ns.substring(from: last)

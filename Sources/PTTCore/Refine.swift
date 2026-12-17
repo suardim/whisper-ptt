@@ -101,7 +101,7 @@ public struct Refinement: Sendable {
     public mutating func release(at: Date) { deadline = at.addingTimeInterval(refineDeadlineSeconds) }
 
     public mutating func expire(now: Date) {
-        if let deadline, now >= deadline { fixed = true }
+        if pieces != nil, let deadline, now >= deadline { fixed = true }
     }
 
     public func timeout(now: Date) -> Double {
@@ -138,7 +138,9 @@ public struct Refinement: Sendable {
     }
 
     public func isDone(now: Date) -> Bool {
-        if fixed || deadline.map({ now >= $0 }) == true { return true }
+        if fixed { return true }
+        guard pieces != nil else { return false }
+        if deadline.map({ now >= $0 }) == true { return true }
         return pieces.map { $0.allSatisfy { results[$0] != nil } } ?? false
     }
 

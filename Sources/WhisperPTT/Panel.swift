@@ -11,7 +11,7 @@ private final class FloatingPanel: NSPanel {
 final class Panel {
     var onExpire: () -> Void = {}
     var onWord: (String, NSRange) -> Void = { _, _ in }
-    var onCommit: (String, String) -> Void = { _, _ in }
+    var onCommit: (String, String, String) -> Void = { _, _, _ in }
     var onCancel: () -> Void = {}
     var onUndo: () -> Void = {}
     private(set) var state: PanelState?
@@ -33,7 +33,7 @@ final class Panel {
         window.hasShadow = true
         window.contentView = view
         view.onWord = { [unowned self] in onWord($0, $1) }
-        view.onCommit = { [unowned self] in onCommit($0, $1) }
+        view.onCommit = { [unowned self] in onCommit($0, $1, $2) }
         view.onCancel = { [unowned self] in onCancel() }
         view.onUndo = { [unowned self] in onUndo() }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [unowned self] _ in

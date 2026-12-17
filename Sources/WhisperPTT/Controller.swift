@@ -64,7 +64,7 @@ final class Controller {
         menu.onRetry = { [unowned self] in retrySave() }
         panel.onExpire = { [unowned self] in session.handle(.dismiss) }
         panel.onWord = { [unowned self] in beginEdit($0, $1) }
-        panel.onCommit = { [unowned self] in commitEdit($0, $1) }
+        panel.onCommit = { [unowned self] in commitEdit($0, $1, $2) }
         panel.onCancel = { [unowned self] in cancelEdit() }
         panel.onUndo = { [unowned self] in undoLearn() }
     }
@@ -404,7 +404,7 @@ final class Controller {
     private func refineDeadline(_ id: UUID) {
         guard d?.id == id else { return }
         refinement.expire(now: Date())
-        if case .refining(id) = session.state { finishRefining() }
+        if case .refining(id) = session.state, refinement.isDone(now: Date()) { finishRefining() }
     }
 
     private func qwenPump() {
@@ -449,20 +449,17 @@ final class Controller {
     private func cancelEdit() {
         if endEdit() { showPasted() }
     }
-    private func commitEdit(_ old: String, _ new: String) {
+    private func commitEdit(_ old: String, _ new: String, _ full: String) {
         guard endEdit() else { return }
+        if let p = pasted, full != p.text {
+            pasted?.text = full
+            pasted?.marked = []
+            _ = copyToClipboard(full)
+        }
         do {
             if let l = try store.learn(old, new) {
                 learned = l
                 pasted?.notice = .learned(from: old.trimmingCharacters(in: .punctuationCharacters), to: new.trimmingCharacters(in: .whitespacesAndNewlines))
-                if let p = pasted {
-                    let fixed = store.vocabulary().apply(p.text)
-                    if fixed != p.text {
-                        pasted?.text = fixed
-                        pasted?.marked = []
-                        _ = copyToClipboard(fixed)
-                    }
-                }
             }
         } catch {
             store.log("dicionário falhou: \(error)")

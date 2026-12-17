@@ -184,3 +184,35 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     #expect(!r.isDone(now: t0.addingTimeInterval(2.0)))
     #expect(r.isDone(now: t0.addingTimeInterval(2.7)))
 }
+
+@Test func manualRuleWithSymbolsKeepsItsPunctuation() {
+    let v = Vocabulary(parsing: "C++ => C plus plus\n")
+    #expect(v.apply("Gosto de C++ e de C.") == "Gosto de C plus plus e de C.")
+    var w = Vocabulary(parsing: "")
+    _ = w.learn("Node.js,", "NodeJS")
+    #expect(w.learnedRules == [Rule(word: "Node.js", replacement: "NodeJS")])
+}
+
+@Test func replacementThatLooksLikeARuleIsRefused() {
+    var v = Vocabulary(parsing: "")
+    #expect(v.learn("alpha", "alpha => beta") == nil)
+    #expect(v.learn("alpha", "um\nbeta") == nil)
+}
+
+@Test func undoRemovesOnlyItsOwnLineAndKeepsUserDeletions() {
+    var v = Vocabulary(parsing: "# -- Aprendido --\nExtra\nOllama\n")
+    let l = v.learn("Olama", "Ollama")!
+    var edited = Vocabulary(parsing: "# -- Aprendido --\nOllama\nOlama => Ollama\nOlama => Ollama\n")
+    edited.undo(l)
+    #expect(edited.learned == ["Ollama", "Olama => Ollama"])
+}
+
+@Test func releaseDeadlineBeforeFinalDoesNotFreezeQwen() {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    var r = Refinement()
+    r.release(at: t0)
+    r.expire(now: t0.addingTimeInterval(1.6))
+    #expect(!r.isDone(now: t0.addingTimeInterval(1.6)))
+    r.final(["Frase."], now: t0.addingTimeInterval(1.7))
+    #expect(r.next(now: t0.addingTimeInterval(1.7)) == "Frase.")
+}

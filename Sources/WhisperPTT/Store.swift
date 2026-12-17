@@ -32,16 +32,22 @@ struct Store {
         guard FileManager.default.fileExists(atPath: vocabularyURL.path) else { return "" }
         return try String(contentsOf: vocabularyURL, encoding: .utf8)
     }
+    private func updateVocabulary<T>(_ change: (inout Vocabulary) -> T) throws -> T {
+        for _ in 0..<3 {
+            let before = try vocabularyText()
+            var v = Vocabulary(parsing: before)
+            let result = change(&v)
+            guard try vocabularyText() == before else { continue }
+            if v.text != before { try Data(v.text.utf8).write(to: vocabularyURL, options: .atomic) }
+            return result
+        }
+        throw CocoaError(.fileWriteUnknown)
+    }
     func learn(_ word: String, _ replacement: String) throws -> Learned? {
-        var v = Vocabulary(parsing: try vocabularyText())
-        guard let l = v.learn(word, replacement) else { return nil }
-        try Data(v.text.utf8).write(to: vocabularyURL, options: .atomic)
-        return l
+        try updateVocabulary { $0.learn(word, replacement) }
     }
     func undo(_ l: Learned) throws {
-        var v = Vocabulary(parsing: try vocabularyText())
-        v.undo(l)
-        try Data(v.text.utf8).write(to: vocabularyURL, options: .atomic)
+        try updateVocabulary { $0.undo(l) }
     }
     func prompt(_ v: Vocabulary) -> String {
         let lines = ((try? String(contentsOf: historyURL, encoding: .utf8)) ?? "")
