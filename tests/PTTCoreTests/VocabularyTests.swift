@@ -168,3 +168,9 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     s.handle(.edit(a))
     #expect(s.state == .copied(a))
 }
+
+@Test func learnsPhraseAcrossPunctuation() {
+    var v = Vocabulary(parsing: "")
+    #expect(v.learn("Any, H, Any", "n8n") != nil)
+    #expect(v.apply("Usa o Any H Any e o any, h, any.") == "Usa o n8n e o n8n.")
+}

@@ -49,12 +49,14 @@ private final class FirstClickButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 private final class WordTextView: NSTextView {
-    var onClick: ((Int) -> Void)?
+    var onClick: ((Int, Int) -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         if isEditable { return super.mouseDown(with: event) }
         guard let onClick, let lm = layoutManager, let tc = textContainer else { return }
-        onClick(lm.characterIndex(for: convert(event.locationInWindow, from: nil), in: tc, fractionOfDistanceBetweenInsertionPoints: nil))
+        let index = { (e: NSEvent) in lm.characterIndex(for: self.convert(e.locationInWindow, from: nil), in: tc, fractionOfDistanceBetweenInsertionPoints: nil) }
+        let start = index(event)
+        onClick(start, window?.nextEvent(matching: .leftMouseUp).map(index) ?? start)
     }
 }
 @MainActor
@@ -173,12 +175,15 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
         case .pasted(let t, let m, let n):
             title.stringValue = "Colado"
             color = .systemGreen
-            right = "clica numa palavra para corrigir · some em 5 s"
+            right = "clica ou arrasta para corrigir · some em 5 s"
             text = (t, "")
             marked = m
             notice = n
-            body.onClick = { [unowned self] i in
-                if let r = wordRange(in: body.string, at: i) { onWord(body.string, r) }
+            body.onClick = { [unowned self] a, b in
+                let s = body.string
+                let r1 = wordRange(in: s, at: min(a, b)), r2 = wordRange(in: s, at: max(a, b))
+                guard let first = r1 ?? r2, let last = r2 ?? r1 else { return }
+                onWord(s, NSUnionRange(first, last))
             }
         case .editing(let t, let r):
             title.stringValue = "A corrigir"

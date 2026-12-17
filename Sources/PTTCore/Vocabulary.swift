@@ -25,6 +25,8 @@ private func entry<S: StringProtocol>(_ raw: S) -> Entry? {
     return word.isEmpty || rep.isEmpty ? nil : .rule(Rule(word: word, replacement: rep))
 }
 private func letters(_ s: String) -> Int { s.filter(\.isLetter).count }
+private func phraseWords(_ s: String) -> [Substring] { s.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }) }
+private func phraseKey(_ s: String) -> String { phraseWords(s.lowercased()).joined(separator: " ") }
 public struct Vocabulary {
     public private(set) var manual: String
     public private(set) var learned: [String]
@@ -57,7 +59,7 @@ public struct Vocabulary {
         return head + learnedMarker + learned.map { "\n" + $0 }.joined() + (trailingNewline ? "\n" : "")
     }
     public mutating func learn(_ clicked: String, _ typed: String) -> Learned? {
-        let word = clicked.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        let word = phraseWords(clicked).joined(separator: " ")
         let replacement = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !word.isEmpty, !replacement.isEmpty else { return nil }
         var lines = learned
@@ -87,10 +89,10 @@ public struct Vocabulary {
     }
     public func apply(_ text: String) -> String {
         var byWord: [String: String] = [:]
-        for r in rules + learnedRules { byWord[r.word.lowercased()] = r.replacement }
+        for r in rules + learnedRules { byWord[phraseKey(r.word)] = r.replacement }
         guard !byWord.isEmpty else { return text }
         let alternatives = byWord.keys.sorted { $0.count > $1.count }
-            .map { NSRegularExpression.escapedPattern(for: $0) }
+            .map { $0.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[^\\p{L}\\p{N}_]+") }
         let regex = try! NSRegularExpression(
             pattern: "(?<![\\p{L}\\p{N}_])(?:\(alternatives.joined(separator: "|")))(?![\\p{L}\\p{N}_])",
             options: [.caseInsensitive])
@@ -99,7 +101,7 @@ public struct Vocabulary {
         var last = 0
         for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-            out += byWord[ns.substring(with: m.range).lowercased()] ?? ns.substring(with: m.range)
+            out += byWord[phraseKey(ns.substring(with: m.range))] ?? ns.substring(with: m.range)
             last = m.range.location + m.range.length
         }
         return out + ns.substring(from: last)
