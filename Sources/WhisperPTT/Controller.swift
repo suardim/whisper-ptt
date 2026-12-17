@@ -42,7 +42,7 @@ final class Controller {
     private var unsaved: [UUID: Unsaved] = [:]
     private var missing: [Permission]?
 
-    init(script: String) {
+    init(script: String?) {
         worker = Worker(script: script, stderrFD: store.appendFD(store.logURL), log: store.log)
         menu = StatusMenu(store: store)
         worker.onReady = { [unowned self] in workerReady() }
@@ -60,6 +60,11 @@ final class Controller {
         refreshPermissions()
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.refreshPermissions() }
+        }
+        guard worker.hasScript else {
+            store.log("worker/transcribe.py em falta no bundle; o worker não arranca")
+            menu.setStatus("Erro: falta o worker na app — reinstala")
+            return
         }
         worker.start()
     }

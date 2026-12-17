@@ -23,17 +23,20 @@ final class Worker {
     private var deaths = 0
     private var deadline: Timer?
     private var quitting = false
-    private let script: String
+    private let script: String?
     private let stderr: FileHandle
     private let log: (String) -> Void
 
-    init(script: String, stderrFD: Int32, log: @escaping (String) -> Void) {
+    init(script: String?, stderrFD: Int32, log: @escaping (String) -> Void) {
         self.script = script
         self.stderr = stderrFD >= 0 ? FileHandle(fileDescriptor: stderrFD, closeOnDealloc: true) : .nullDevice
         self.log = log
     }
 
+    var hasScript: Bool { script != nil }
+
     func start() {
+        guard let script else { return }
         generation += 1
         let gen = generation
         let p = Process()

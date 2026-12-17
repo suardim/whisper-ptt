@@ -5,8 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var controller: Controller?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let script = Bundle.main.path(forResource: "transcribe", ofType: "py") ?? "worker/transcribe.py"
-        controller = Controller(script: script)
+        controller = Controller(script: Bundle.main.path(forResource: "transcribe", ofType: "py"))
         controller?.start()
     }
 
