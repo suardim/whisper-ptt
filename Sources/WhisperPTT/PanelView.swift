@@ -10,6 +10,13 @@ enum PanelState {
         if case .note(_, false) = self { true } else { false }
     }
 
+    var keepsScreen: Bool {
+        switch self {
+        case .recording, .transcribing: true
+        default: false
+        }
+    }
+
     var autoHides: Bool {
         switch self {
         case .recording, .transcribing: false
@@ -32,6 +39,7 @@ final class PanelView: NSVisualEffectView {
     private let trailing = label(size: 11, color: .secondaryLabelColor)
     private let body = NSTextView()
     private let scroll = NSScrollView()
+    private let spacer = NSView()
     private var scrollHeight: NSLayoutConstraint!
 
     override init(frame: NSRect) {
@@ -67,7 +75,6 @@ final class PanelView: NSVisualEffectView {
         trailing.lineBreakMode = .byClipping
         trailing.setContentCompressionResistancePriority(.required, for: .horizontal)
         trailing.setContentHuggingPriority(.required, for: .horizontal)
-        let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let header = NSStackView(views: [dot, title, spacer, trailing])
         header.spacing = 8
@@ -114,6 +121,8 @@ final class PanelView: NSVisualEffectView {
         }
         dot.layer?.backgroundColor = color.cgColor
         trailing.stringValue = right
+        trailing.isHidden = right.isEmpty
+        spacer.isHidden = right.isEmpty
         let hasBody = !(text.0.isEmpty && text.1.isEmpty)
         scroll.isHidden = !hasBody
         let width: CGFloat

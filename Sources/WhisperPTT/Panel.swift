@@ -14,6 +14,7 @@ final class Panel {
     private let view = PanelView(frame: .zero)
     private var hold = PanelHold(from: Date())
     private var timer: Timer?
+    private var screen: NSScreen?
 
     init() {
         window = FloatingPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -30,7 +31,12 @@ final class Panel {
 
     func show(_ s: PanelState) {
         let wasHidden = state == nil
+        let sameSession = state?.keepsScreen == true && s.keepsScreen
         state = s
+        if !sameSession {
+            let mouse = NSEvent.mouseLocation
+            screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        }
         hold = PanelHold(from: Date())
         draw()
         if wasHidden { fade(in: true) }
@@ -58,8 +64,6 @@ final class Panel {
     private func draw() {
         guard let s = state else { return }
         let size = view.render(s)
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? .zero
         window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.minY + 12, width: size.width, height: size.height), display: true)
     }
