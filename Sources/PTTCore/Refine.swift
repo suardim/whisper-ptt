@@ -29,7 +29,8 @@ private func plainWords(_ s: String) -> [String] {
 private func negationAnchors(_ s: String) -> [String] {
     let w = s.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
         .split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" })
-        .map { $0.folding(options: .diacriticInsensitive, locale: nil) }
+        .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "'")).folding(options: .diacriticInsensitive, locale: nil) }
+        .filter { !$0.isEmpty }
     return w.indices.filter { negationTerms.contains(w[$0]) || w[$0].hasSuffix("n't") }
         .map { w[$0] + " " + ($0 + 1 < w.count ? w[$0 + 1] : "") }
 }
@@ -37,6 +38,16 @@ private func negationAnchors(_ s: String) -> [String] {
 private func numbers(_ s: String) -> [String] {
     let r = try! NSRegularExpression(pattern: "-?\\d+(?:[.,]\\d+)*")
     return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }
+}
+
+private func onlyDeletions(_ raw: String, _ out: String) -> Bool {
+    let fold = { (s: String) in plainWords(s).map { $0.folding(options: .diacriticInsensitive, locale: nil) } }
+    var rest = fold(raw)[...]
+    for w in fold(out) {
+        guard let i = rest.firstIndex(of: w) else { return false }
+        rest = rest[(i + 1)...]
+    }
+    return true
 }
 
 public func similarity(_ a: String, _ b: String) -> Double {
@@ -48,7 +59,7 @@ public func similarity(_ a: String, _ b: String) -> Double {
 public func refineGuard(raw: String, out: String) -> (text: String, similarity: Double, accepted: Bool) {
     let sim = similarity(raw, out)
     let o = out.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !o.isEmpty, sim >= refineMinSimilarity, negationAnchors(raw) == negationAnchors(o),
+    guard !o.isEmpty, sim >= refineMinSimilarity, onlyDeletions(raw, o), negationAnchors(raw) == negationAnchors(o),
           numbers(raw) == numbers(o) else { return (raw, sim, false) }
     return (o, sim, true)
 }

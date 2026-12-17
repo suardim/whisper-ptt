@@ -623,3 +623,11 @@ private struct DiskFull: Error {}
     #expect(!refineGuard(raw: "O saldo é -100 euros", out: "O saldo é 100 euros").accepted)
     #expect(!refineGuard(raw: "Transfere hoje 100 euros para Ana e 900 euros para Luís", out: "Transfere hoje 900 euros para Ana e 100 euros para Luís").accepted)
 }
+
+@Test func refineGuardOnlyAcceptsDeletionsOfWords() {
+    #expect(!refineGuard(raw: "Transfere hoje 100 euros para Ana e 900 euros para Luís", out: "Transfere hoje 100 euros para Luís e 900 euros para Ana").accepted)
+    #expect(!refineGuard(raw: "A Ana respondeu 'não' ao pedido de transferência da conta principal", out: "A Ana respondeu 'sim' ao pedido de transferência da conta principal").accepted)
+    #expect(!refineGuard(raw: "O código de acesso da conta principal é A123", out: "O código de acesso da conta principal é B123").accepted)
+    #expect(refineGuard(raw: "então hã eu queria marcar a reunião de quarta feira", out: "Então eu queria marcar a reunião de quarta-feira.").accepted)
+    #expect(refineGuard(raw: "eu nao autorizo a compra", out: "Eu não autorizo a compra.").accepted)
+}
