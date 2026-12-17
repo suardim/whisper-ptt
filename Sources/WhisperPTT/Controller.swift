@@ -153,8 +153,13 @@ final class Controller {
     }
 
     private func watchdog(_ id: UUID) {
+        guard d?.id == id, session.acceptsLive(for: id) else { return }
+        recorder.stop()
+        recorder.flush()
         session.handle(.watchdog(id))
-        if d?.id == id, session.state == .idle { cancel("Gravação cancelada aos 5 min") }
+        guard session.state == .idle, let dd = d else { return }
+        d = nil
+        keepAudio(dd.id, dd.audio, file: nil, status: "Gravação parada aos 5 min")
     }
 
     private func cancel(_ status: String) {
@@ -283,17 +288,21 @@ final class Controller {
     private func giveUp(_ dd: Dictation) {
         session.handle(.gaveUp(dd.id))
         d = nil
+        keepAudio(dd.id, dd.audio, file: finalFile, status: "erro: \(workerError)")
+        finalFile = nil
+    }
+
+    private func keepAudio(_ id: UUID, _ audio: [Float], file: URL?, status: String) {
         do {
-            try store.saveFailed(dd.id, dd.audio)
-            if let finalFile { delete(finalFile) }
-            menu.setStatus("Ditado guardado em falhados/ — erro: \(workerError)")
+            try store.saveFailed(id, audio)
+            if let file { delete(file) }
+            menu.setStatus("Ditado guardado em falhados/ — \(status)")
         } catch {
             store.log("falhados/ falhou: \(error)")
-            unsaved[dd.id] = Unsaved(audio: dd.audio, file: finalFile)
+            unsaved[id] = Unsaved(audio: audio, file: file)
             menu.setRetry(true)
-            menu.setStatus("Não consegui guardar o ditado — erro: \(workerError)")
+            menu.setStatus("Não consegui guardar o ditado — \(status)")
         }
-        finalFile = nil
     }
 
     private func retrySave() {
@@ -348,7 +357,7 @@ final class Controller {
             menu.setStatus("Copiado")
         case .clipboardChanged:
             session.handle(.copiedOnly(dd.id))
-            menu.setStatus("Não colei: copiaste outra coisa")
+            menu.setStatus("Não colei: copiaste outra coisa (clica em Último para copiar)")
         }
         session.handle(.dismiss)
         menu.setLast(text)

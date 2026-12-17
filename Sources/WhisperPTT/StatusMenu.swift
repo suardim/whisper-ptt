@@ -5,7 +5,8 @@ final class StatusMenu: NSObject {
     var onRetry: () -> Void = {}
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let statusLine = NSMenuItem(title: "A preparar o modelo…", action: nil, keyEquivalent: "")
-    private let lastLine = NSMenuItem(title: "Último: (nada ainda)", action: nil, keyEquivalent: "")
+    private let lastLine = NSMenuItem(title: "Último: (nada ainda)", action: #selector(copyLast), keyEquivalent: "")
+    private var lastText = ""
     private let autoTypeItem = NSMenuItem(title: "Auto-Type", action: #selector(toggleAutoType), keyEquivalent: "")
     private let retryItem = NSMenuItem(title: "Tentar guardar o ditado de novo", action: #selector(retry), keyEquivalent: "")
     private var permissionItems: [NSMenuItem] = []
@@ -43,7 +44,14 @@ final class StatusMenu: NSObject {
     func setStatus(_ s: String) { statusLine.title = s }
 
     func setLast(_ text: String) {
+        lastText = text
+        lastLine.isEnabled = true
         lastLine.title = "Último: " + (text.count > 60 ? text.prefix(60) + "…" : text)
+    }
+
+    @objc private func copyLast() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lastText, forType: .string)
     }
 
     func setRetry(_ visible: Bool) { retryItem.isHidden = !visible }
