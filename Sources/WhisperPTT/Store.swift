@@ -48,7 +48,8 @@ struct Store {
         try? append("[\(stamp(Date()))] app: \(msg)", to: logURL)
     }
 
-    func record(_ text: String, at date: Date, timing: String) {
+    @discardableResult
+    func record(_ text: String, at date: Date, timing: String) -> Bool {
         do {
             let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
             try append("[\(stamp(date))] \(flat)", to: historyURL)
@@ -56,16 +57,22 @@ struct Store {
                 try append("ditado,largou,tecla,modo,duracao_s,espera_ms,final_ms,qwen_ms,total_ms", to: timingsURL)
             }
             try append(timing, to: timingsURL)
+            return true
         } catch {
             log("registo falhou: \(error)")
+            return false
         }
     }
 
     func saveFailed(_ id: UUID, _ audio: [Float], in folder: URL? = nil) throws {
+        try saveFailed(id, f32Data(audio), ext: "f32", in: folder)
+    }
+
+    func saveFailed(_ id: UUID, _ data: Data, ext: String, in folder: URL? = nil) throws {
         let folder = folder ?? failedDir
         try Self.privateDirectory(folder)
-        let file = folder.appendingPathComponent("\(id.uuidString).f32")
-        try f32Data(audio).write(to: file, options: .atomic)
+        let file = folder.appendingPathComponent("\(id.uuidString).\(ext)")
+        try data.write(to: file, options: .atomic)
         chmod(file.path, 0o600)
     }
 }

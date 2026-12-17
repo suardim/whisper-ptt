@@ -76,7 +76,11 @@ final class Controller {
         recorder.flush()
         worker.stop()
         if let p = delivering {
-            store.record(p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,")
+            if !store.record(p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,") {
+                for folder in [store.failedDir, store.tempFailedDir] {
+                    if (try? store.saveFailed(p.id, Data(p.text.utf8), ext: "txt", in: folder)) != nil { break }
+                }
+            }
             store.log("ditado \(p.id) ficou no clipboard: a app saiu antes de colar")
         }
         if let dd = d, session.activeDictation == dd.id, !dd.audio.isEmpty {

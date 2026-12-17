@@ -29,6 +29,7 @@ import Testing
     #expect(clean("I agree with you.", isLast: true) == "I agree with you.")
     #expect(clean("Então, bye.", isLast: true) == "Então, bye.")
     #expect(clean("Please like and subscribe.", isLast: true) == "Please like and subscribe.")
+    #expect(clean("docs.like and subscribe.", isLast: true) == "docs.like and subscribe.")
     #expect(clean("Bye.", isLast: true) == "")
 }
 
