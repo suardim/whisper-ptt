@@ -10,6 +10,7 @@ import Testing
     #expect(collapseRepetitions("no no no") == "no no no")
     #expect(clean("Não, não, não, não confirmes o pagamento.", isLast: true) == "Não, não, não, não confirmes o pagamento.")
     #expect(collapseRepetitions("nunca nunca nunca nunca") == "nunca nunca nunca nunca")
+    #expect(collapseRepetitions("No, no, no, no refunds.") == "No, no, no, no refunds.")
     let s = "vamos verificar o relatório diário de quilômetros"
     #expect(collapseRepetitions(s) == s)
 }

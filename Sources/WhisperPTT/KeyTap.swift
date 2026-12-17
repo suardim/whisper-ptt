@@ -4,7 +4,6 @@ import PTTCore
 
 let ownEventMarker: Int64 = 0x5750_5454
 private let rightCommandKeycode: Int64 = 54
-private let leftCommandBit: UInt64 = 0x08
 
 @MainActor
 final class KeyTap {
