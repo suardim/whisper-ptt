@@ -28,6 +28,21 @@ struct Store {
         Vocabulary(parsing: (try? String(contentsOf: vocabularyURL, encoding: .utf8)) ?? "")
     }
 
+    private func vocabularyText() throws -> String {
+        guard FileManager.default.fileExists(atPath: vocabularyURL.path) else { return "" }
+        return try String(contentsOf: vocabularyURL, encoding: .utf8)
+    }
+    func learn(_ word: String, _ replacement: String) throws -> Learned? {
+        var v = Vocabulary(parsing: try vocabularyText())
+        guard let l = v.learn(word, replacement) else { return nil }
+        try Data(v.text.utf8).write(to: vocabularyURL, options: .atomic)
+        return l
+    }
+    func undo(_ l: Learned) throws {
+        var v = Vocabulary(parsing: try vocabularyText())
+        v.undo(l)
+        try Data(v.text.utf8).write(to: vocabularyURL, options: .atomic)
+    }
     func prompt(_ v: Vocabulary) -> String {
         let lines = ((try? String(contentsOf: historyURL, encoding: .utf8)) ?? "")
             .split(whereSeparator: \.isNewline).map(String.init)
