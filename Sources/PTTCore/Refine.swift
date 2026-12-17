@@ -39,12 +39,14 @@ private func numbers(_ s: String) -> [String] {
     return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }
 }
 
-private let fillers: Set<String> = ["hã", "hum", "hm", "hmm", "eh", "ah", "uh", "tipo", "né", "então", "olha"]
+private let fillers: Set<String> = ["ha", "hum", "hm", "hmm", "eh", "ah", "uh", "ne"]
+
+private let spokenDigits: Set<String> = ["zero", "um", "uma", "dois", "duas", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "cem", "mil", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "oh"]
 
 private func stutters(_ r: [String]) -> Set<Int> {
     var marked = Set<Int>()
     for k in 1...3 where r.count >= 2 * k {
-        for i in k...(r.count - k) where r[(i - k)..<i] == r[i..<(i + k)] { marked.formUnion(i..<(i + k)) }
+        for i in k...(r.count - k) where r[(i - k)..<i] == r[i..<(i + k)] && !r[i..<(i + k)].contains(where: spokenDigits.contains) { marked.formUnion(i..<(i + k)) }
     }
     return marked
 }
@@ -53,11 +55,10 @@ private func onlyDeletions(_ raw: String, _ out: String) -> Bool {
     let fold = { (s: String) in plainWords(s).map { $0.folding(options: .diacriticInsensitive, locale: nil) } }
     let r = fold(raw), o = fold(out)
     let deletable = stutters(r)
-    let fillerSet = Set(fillers.map { $0.folding(options: .diacriticInsensitive, locale: nil) })
     var j = 0
     for (i, w) in r.enumerated() {
         if j < o.count, w == o[j] { j += 1; continue }
-        guard fillerSet.contains(w) || deletable.contains(i) else { return false }
+        guard fillers.contains(w) || deletable.contains(i) else { return false }
     }
     return j == o.count
 }
