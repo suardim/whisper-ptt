@@ -6,6 +6,8 @@ let hallucinations = [
     "the end.", "bye.", "goodbye.",
 ]
 
+private let negations: Set<String> = ["não", "nao", "nunca", "nem", "not", "never"]
+
 private let edgePunctuation = CharacterSet(charactersIn: ".,!?;:¿¡\"'()[]…")
 
 func wordKey(_ w: Substring) -> String {
@@ -20,7 +22,7 @@ public func collapseRepetitions(_ text: String, runLimit: Int = 4) -> String {
         let key = wordKey(words[i])
         var j = i
         while j < words.count, wordKey(words[j]) == key { j += 1 }
-        if key.isEmpty || j - i < runLimit { out += words[i..<j] }
+        if key.isEmpty || j - i < runLimit || negations.contains(key) { out += words[i..<j] }
         i = j
     }
     return out.joined(separator: " ")
