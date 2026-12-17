@@ -10,6 +10,7 @@ public enum State: Equatable, Sendable {
     case refining(UUID)
     case pasting(UUID)
     case pasted(UUID)
+    case editing(UUID)
     case copied(UUID)
 }
 
@@ -24,6 +25,8 @@ public enum Event: Equatable, Sendable {
     case gaveUp(UUID)
     case pasteSent(UUID)
     case copiedOnly(UUID)
+    case edit(UUID)
+    case editEnd(UUID)
     case dismiss
 }
 
@@ -57,6 +60,10 @@ public struct Session: Sendable {
             state = .pasted(id)
         case (.pasting(let id), .copiedOnly(let c)) where id == c:
             state = .copied(id)
+        case (.pasted(let id), .edit(let e)) where id == e:
+            state = .editing(id)
+        case (.editing(let id), .editEnd(let e)) where id == e:
+            state = .pasted(id)
         case (.pasted, .dismiss), (.copied, .dismiss):
             state = .idle
         default:

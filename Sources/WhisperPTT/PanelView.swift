@@ -1,11 +1,16 @@
 import AppKit
 import PTTCore
 
+enum Notice {
+    case learned(from: String, to: String)
+    case text(String)
+}
 enum PanelState {
     case recording(since: Date, white: String, grey: String, qwen: Bool)
     case transcribing(white: String, grey: String)
     case refining(since: Date, marked: [MarkedWord])
-    case pasted(String, marked: [MarkedWord] = [])
+    case pasted(String, marked: [MarkedWord] = [], notice: Notice? = nil)
+    case editing(String, NSRange)
     case note(String, autoHide: Bool = true)
 
     var isLoading: Bool {
@@ -27,7 +32,7 @@ enum PanelState {
 
     var autoHides: Bool {
         switch self {
-        case .recording, .transcribing, .refining: false
+        case .recording, .transcribing, .refining, .editing: false
         case .pasted: true
         case .note(_, let auto): auto
         }
@@ -40,12 +45,36 @@ private let maxLines: CGFloat = 6
 @MainActor private let bodyFont = NSFont.systemFont(ofSize: 13)
 private let lineSpacing: CGFloat = 2.5
 
+private final class FirstClickButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+private final class WordTextView: NSTextView {
+    var onClick: ((Int, Int) -> Void)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        if isEditable { return super.mouseDown(with: event) }
+        guard let onClick, let lm = layoutManager, let tc = textContainer else { return }
+        let index = { (e: NSEvent) in lm.characterIndex(for: self.convert(e.locationInWindow, from: nil), in: tc, fractionOfDistanceBetweenInsertionPoints: nil) }
+        let start = index(event)
+        onClick(start, window?.nextEvent(matching: .leftMouseUp).map(index) ?? start)
+    }
+}
 @MainActor
-final class PanelView: NSVisualEffectView {
+final class PanelView: NSVisualEffectView, NSTextViewDelegate {
+    var onWord: (String, NSRange) -> Void = { _, _ in }
+    var onCommit: (String, String, String) -> Void = { _, _, _ in }
+    var onCancel: () -> Void = {}
+    var onUndo: () -> Void = {}
+    private var editRange: NSRange?
+    private var editOriginal = ""
+    private let editAttrs: [NSAttributedString.Key: Any] = [.backgroundColor: NSColor.controlAccentColor, .foregroundColor: NSColor.white]
+    private let noticeLabel = label(size: 12, color: .secondaryLabelColor)
+    private let undoButton = FirstClickButton(title: "Desfazer", target: nil, action: nil)
+    private let noticeRow = NSStackView()
     private let dot = NSView()
     private let title = label(size: 11, color: .secondaryLabelColor)
     private let trailing = label(size: 11, color: .secondaryLabelColor)
-    private let body = NSTextView()
+    private let body = WordTextView()
     private let scroll = NSScrollView()
     private let spacer = NSView()
     private var scrollHeight: NSLayoutConstraint!
@@ -73,6 +102,7 @@ final class PanelView: NSVisualEffectView {
         body.textContainerInset = .zero
         body.textContainer?.lineFragmentPadding = 0
         body.textContainer?.widthTracksTextView = false
+        body.delegate = self
         scroll.documentView = body
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = false
@@ -87,7 +117,17 @@ final class PanelView: NSVisualEffectView {
         let header = NSStackView(views: [dot, title, spacer, trailing])
         header.spacing = 8
         header.alignment = .centerY
-        let stack = NSStackView(views: [header, scroll])
+        undoButton.bezelStyle = .inline
+        undoButton.font = .systemFont(ofSize: 11)
+        undoButton.target = self
+        undoButton.action = #selector(undoTapped)
+        noticeLabel.textColor = .labelColor
+        let noticeSpacer = NSView()
+        noticeSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        noticeRow.setViews([noticeLabel, noticeSpacer, undoButton], in: .leading)
+        noticeRow.spacing = 8
+        noticeRow.alignment = .centerY
+        let stack = NSStackView(views: [header, scroll, noticeRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
@@ -100,6 +140,7 @@ final class PanelView: NSVisualEffectView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
             header.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
             scroll.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            noticeRow.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
         ])
     }
 
@@ -110,6 +151,12 @@ final class PanelView: NSVisualEffectView {
         var marked: [MarkedWord] = []
         var color = NSColor.systemGray
         var right = ""
+        var notice: Notice?
+        var edit: NSRange?
+        body.isEditable = false
+        body.isSelectable = false
+        body.onClick = nil
+        editRange = nil
         switch s {
         case .recording(let since, let w, let g, let qwen):
             let t = Int(now.timeIntervalSince(since))
@@ -125,29 +172,53 @@ final class PanelView: NSVisualEffectView {
             color = .systemOrange
             right = String(format: "%.1f s", now.timeIntervalSince(since)).replacingOccurrences(of: ".", with: ",")
             marked = m
-        case .pasted(let t, let m):
+        case .pasted(let t, let m, let n):
             title.stringValue = "Colado"
             color = .systemGreen
-            right = "some em 5 s"
+            right = "clica ou arrasta para corrigir · some em 5 s"
             text = (t, "")
             marked = m
+            notice = n
+            body.onClick = { [unowned self] a, b in
+                let s = body.string
+                let r1 = wordRange(in: s, at: min(a, b)), r2 = wordRange(in: s, at: max(a, b)) ?? wordRange(in: s, at: max(a, b) - 1)
+                guard let first = r1 ?? r2, let last = r2 ?? r1 else { return }
+                onWord(s, NSUnionRange(first, last))
+            }
+        case .editing(let t, let r):
+            title.stringValue = "A corrigir"
+            color = .controlAccentColor
+            right = "↵ guardar · esc sair"
+            text = (t, "")
+            edit = r
         case .note(let t, _):
             title.stringValue = t
         }
         dot.layer?.backgroundColor = color.cgColor
         trailing.stringValue = right
+        switch notice {
+        case .learned(let from, let to)?:
+            noticeLabel.stringValue = "✓ Aprendi: \(from) → \(to)"
+            undoButton.isHidden = false
+        case .text(let t)?:
+            noticeLabel.stringValue = t
+            undoButton.isHidden = true
+        case nil:
+            break
+        }
+        noticeRow.isHidden = notice == nil
         trailing.isHidden = right.isEmpty
         spacer.isHidden = right.isEmpty
         let hasBody = !(text.0.isEmpty && text.1.isEmpty) || !marked.isEmpty
         scroll.isHidden = !hasBody
         let width: CGFloat
         if case .note = s { width = 0 } else { width = panelMaxWidth }
-        if hasBody { layoutBody(text, marked: marked, width: panelMaxWidth - 2 * inset) }
+        if hasBody { layoutBody(text, marked: marked, width: panelMaxWidth - 2 * inset, edit: edit) }
         let fit = fittingSize
         return NSSize(width: width == 0 ? min(panelMaxWidth, max(fit.width, 140)) : width, height: fit.height)
     }
 
-    private func layoutBody(_ t: (String, String), marked: [MarkedWord], width: CGFloat) {
+    private func layoutBody(_ t: (String, String), marked: [MarkedWord], width: CGFloat, edit: NSRange?) {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing
         let attrs: [NSAttributedString.Key: Any] = [.font: bodyFont, .paragraphStyle: style]
@@ -162,6 +233,7 @@ final class PanelView: NSVisualEffectView {
             out.append(NSAttributedString(string: (t.0.isEmpty ? "" : " ") + t.1,
                                           attributes: attrs.merging([.foregroundColor: NSColor.labelColor.withAlphaComponent(0.7)]) { $1 }))
         }
+        if let edit { out.addAttributes(editAttrs, range: edit) }
         body.textStorage?.setAttributedString(out)
         body.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         body.frame.size.width = width
@@ -172,6 +244,37 @@ final class PanelView: NSVisualEffectView {
         body.frame.size.height = used
         scrollHeight.constant = min(used, cap.rounded(.up))
         body.scrollToEndOfDocument(nil)
+        guard let edit else { return }
+        editRange = edit
+        editOriginal = (out.string as NSString).substring(with: edit)
+        body.isEditable = true
+        body.isSelectable = true
+        body.typingAttributes = attrs.merging(editAttrs) { $1 }
+        body.setSelectedRange(edit)
+        body.scrollRangeToVisible(edit)
+    }
+    func focusBody() { window?.makeFirstResponder(body) }
+    @objc private func undoTapped() { onUndo() }
+    func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+        let typed = replacementString ?? ""
+        guard let e = editRange, range.location >= e.location, NSMaxRange(range) <= NSMaxRange(e),
+              !typed.contains(where: \.isNewline) else { return false }
+        editRange = NSRange(location: e.location, length: e.length - range.length + typed.utf16.count)
+        return true
+    }
+    func textDidChange(_ notification: Notification) {
+        if let e = editRange { body.textStorage?.addAttributes(editAttrs, range: e) }
+    }
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard let e = editRange else { return false }
+        if selector == #selector(NSResponder.insertNewline(_:)) {
+            onCommit(editOriginal, (body.string as NSString).substring(with: e), body.string)
+        } else if selector == #selector(NSResponder.cancelOperation(_:)) {
+            onCancel()
+        } else {
+            return false
+        }
+        return true
     }
 }
 

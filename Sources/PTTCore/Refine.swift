@@ -1,6 +1,7 @@
 import Foundation
 
 public let refineDeadlineSeconds = 1.5
+public let refineFinalGraceSeconds = 1.0
 public let refineLiveTimeout = 8.0
 
 public enum RefineReason: String, Sendable { case qwen = "QWEN", fallback = "FALLBACK", prazo = "PRAZO" }
@@ -100,7 +101,7 @@ public struct Refinement: Sendable {
     public mutating func release(at: Date) { deadline = at.addingTimeInterval(refineDeadlineSeconds) }
 
     public mutating func expire(now: Date) {
-        if let deadline, now >= deadline { fixed = true }
+        if pieces != nil, let deadline, now >= deadline { fixed = true }
     }
 
     public func timeout(now: Date) -> Double {
@@ -114,6 +115,7 @@ public struct Refinement: Sendable {
     public mutating func final(_ texts: [String], now: Date) {
         pieces = texts
         queue = []
+        deadline = max(deadline ?? now, now.addingTimeInterval(refineFinalGraceSeconds))
         enqueue(texts)
         expire(now: now)
     }
@@ -136,7 +138,9 @@ public struct Refinement: Sendable {
     }
 
     public func isDone(now: Date) -> Bool {
-        if fixed || deadline.map({ now >= $0 }) == true { return true }
+        if fixed { return true }
+        guard pieces != nil else { return false }
+        if deadline.map({ now >= $0 }) == true { return true }
         return pieces.map { $0.allSatisfy { results[$0] != nil } } ?? false
     }
 

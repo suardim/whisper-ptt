@@ -48,6 +48,8 @@ final class Controller {
     private var workerError = ""
     private var unsaved: [UUID: Unsaved] = [:]
     private var missing: [Permission]?
+    private var pasted: (text: String, marked: [MarkedWord], notice: Notice?)?
+    private var learned: Learned?
 
     init(script: String?) {
         worker = Worker(script: script, stderrFD: store.appendFD(store.logURL), log: store.log)
@@ -61,6 +63,10 @@ final class Controller {
         tap.onOther = { [unowned self] in other() }
         menu.onRetry = { [unowned self] in retrySave() }
         panel.onExpire = { [unowned self] in session.handle(.dismiss) }
+        panel.onWord = { [unowned self] in beginEdit($0, $1) }
+        panel.onCommit = { [unowned self] in commitEdit($0, $1, $2) }
+        panel.onCancel = { [unowned self] in cancelEdit() }
+        panel.onUndo = { [unowned self] in undoLearn() }
     }
 
     func start() {
@@ -382,6 +388,10 @@ final class Controller {
         delivering = (dd.id, text)
         refineStartedAt = Date()
         refinement.final(dd.mode == .cauda ? sentences(text) : [text], now: Date())
+        let id = dd.id
+        Timer.scheduledTimer(withTimeInterval: max(0, refinement.deadline?.timeIntervalSinceNow ?? 0), repeats: false) { _ in
+            MainActor.assumeIsolated { self.refineDeadline(id) }
+        }
         menu.setStatus("A rever com o Qwen…")
         panel.show(.refining(since: releasedAt, marked: markChanges(raw: text, out: text)))
         refineStep()
@@ -394,7 +404,7 @@ final class Controller {
     private func refineDeadline(_ id: UUID) {
         guard d?.id == id else { return }
         refinement.expire(now: Date())
-        if case .refining(id) = session.state { finishRefining() }
+        if case .refining(id) = session.state, refinement.isDone(now: Date()) { finishRefining() }
     }
 
     private func qwenPump() {
@@ -422,6 +432,55 @@ final class Controller {
         toPaste(dd, out.text, entries: out.entries, marked: marked)
     }
 
+    private func showPasted() {
+        if let p = pasted { panel.show(.pasted(p.text, marked: p.marked, notice: p.notice)) }
+    }
+    private func beginEdit(_ shown: String, _ range: NSRange) {
+        guard case .pasted(let id) = session.state else { return }
+        session.handle(.edit(id))
+        panel.beginEdit(shown, range)
+    }
+    private func endEdit() -> Bool {
+        guard case .editing(let id) = session.state else { return false }
+        session.handle(.editEnd(id))
+        panel.endEdit()
+        return true
+    }
+    private func cancelEdit() {
+        if endEdit() { showPasted() }
+    }
+    private func commitEdit(_ old: String, _ new: String, _ full: String) {
+        guard endEdit() else { return }
+        if let p = pasted, full != p.text {
+            let parts = p.text.components(separatedBy: old)
+            let fixed = parts.count == 2 ? parts.joined(separator: new) : full
+            pasted?.text = fixed
+            pasted?.marked = []
+            _ = copyToClipboard(fixed)
+        }
+        do {
+            if let l = try store.learn(old, new) {
+                learned = l
+                pasted?.notice = .learned(from: old.trimmingCharacters(in: .punctuationCharacters), to: new.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        } catch {
+            store.log("dicionário falhou: \(error)")
+            pasted?.notice = .text("Não consegui gravar o dicionário")
+        }
+        showPasted()
+    }
+    private func undoLearn() {
+        guard case .pasted = session.state, let l = learned else { return }
+        learned = nil
+        do {
+            try store.undo(l)
+            pasted?.notice = .text("Desfeito")
+        } catch {
+            store.log("desfazer falhou: \(error)")
+            pasted?.notice = .text("Não consegui gravar o dicionário")
+        }
+        showPasted()
+    }
     private func toPaste(_ dd: Dictation, _ text: String, entries: [RefineEntry], marked: [MarkedWord] = []) {
         d = nil
         let finalMs = finalMs
@@ -455,7 +514,9 @@ final class Controller {
                 total = "\(ms(since: releasedAt))"
                 session.handle(.pasteSent(dd.id))
                 menu.setStatus("Colado")
-                panel.show(.pasted(text, marked: marked))
+                pasted = (text, marked, nil)
+                learned = nil
+                showPasted()
             case .copied:
                 session.handle(.copiedOnly(dd.id))
                 menu.setStatus("Copiado")

@@ -2,15 +2,20 @@ import AppKit
 import PTTCore
 
 private final class FloatingPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    var allowsKey = false
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 }
 
 @MainActor
 final class Panel {
     var onExpire: () -> Void = {}
+    var onWord: (String, NSRange) -> Void = { _, _ in }
+    var onCommit: (String, String, String) -> Void = { _, _, _ in }
+    var onCancel: () -> Void = {}
+    var onUndo: () -> Void = {}
     private(set) var state: PanelState?
-    private let window: NSPanel
+    private let window: FloatingPanel
     private let view = PanelView(frame: .zero)
     private var hold = PanelHold(from: Date())
     private var timer: Timer?
@@ -27,6 +32,24 @@ final class Panel {
         window.backgroundColor = .clear
         window.hasShadow = true
         window.contentView = view
+        view.onWord = { [unowned self] in onWord($0, $1) }
+        view.onCommit = { [unowned self] in onCommit($0, $1, $2) }
+        view.onCancel = { [unowned self] in onCancel() }
+        view.onUndo = { [unowned self] in onUndo() }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [unowned self] _ in
+            MainActor.assumeIsolated { if case .editing = state { onCancel() } }
+        }
+    }
+    func beginEdit(_ text: String, _ range: NSRange) {
+        show(.editing(text, range))
+        window.allowsKey = true
+        window.makeKey()
+        view.focusBody()
+    }
+    func endEdit() {
+        window.allowsKey = false
+        window.orderOut(nil)
+        window.orderFrontRegardless()
     }
 
     func show(_ s: PanelState) {
