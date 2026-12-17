@@ -658,3 +658,72 @@ private struct DiskFull: Error {}
     #expect(!refineGuard(raw: "o código é vinte vinte", out: "O código é vinte.").accepted)
     #expect(refineGuard(raw: "hã eu queria marcar a reunião né", out: "Eu queria marcar a reunião.").accepted)
 }
+
+private func lockedSession(_ key: Key = .command) -> (Session, UUID) {
+    var s = Session()
+    s.handle(.workerReady)
+    let id = UUID()
+    s.handle(.press(key, id))
+    s.handle(.lock)
+    return (s, id)
+}
+
+@Test func lockMarksRecordingLockedOnly() {
+    var s = Session()
+    s.handle(.lock)
+    #expect(!s.locked)
+    s.handle(.workerReady)
+    s.handle(.lock)
+    #expect(!s.locked)
+    let (l, id) = lockedSession()
+    #expect(l.locked)
+    #expect(l.state == .recording(.command, id))
+}
+
+@Test func lockedIgnoresReleaseAndOtherInput() {
+    var (s, id) = lockedSession()
+    s.handle(.release(heldSeconds: 0.1))
+    s.handle(.otherInput)
+    #expect(s.state == .recording(.command, id))
+    #expect(s.locked)
+}
+
+@Test func lockedRepressSameKeyFinalizesEvenIfShort() {
+    var (s, id) = lockedSession(.option)
+    s.handle(.press(.command, UUID()))
+    #expect(s.state == .recording(.option, id))
+    s.handle(.press(.option, UUID()))
+    #expect(s.state == .finalizing(.option, id))
+    #expect(!s.locked)
+    s.handle(.finalText(id, empty: false))
+    #expect(s.state == .refining(id))
+}
+
+@Test func lockedEscapeCancelsAndStopFinalizes() {
+    var (a, _) = lockedSession()
+    a.handle(.escape)
+    #expect(a.state == .idle)
+    var (b, id) = lockedSession()
+    b.handle(.stop)
+    #expect(b.state == .finalizing(.command, id))
+}
+
+@Test func lockedWatchdogStopsAndNextRecordingIsUnlocked() {
+    var (s, id) = lockedSession()
+    s.handle(.watchdog(id))
+    #expect(s.state == .idle)
+    s.handle(.press(.command, UUID()))
+    #expect(!s.locked)
+    s.handle(.release(heldSeconds: 0.1))
+    #expect(s.state == .idle)
+}
+
+@Test func unlockedRecordingIgnoresStopAndEscape() {
+    var s = Session()
+    s.handle(.workerReady)
+    let id = UUID()
+    s.handle(.press(.command, id))
+    s.handle(.stop)
+    s.handle(.escape)
+    #expect(s.state == .recording(.command, id))
+}
