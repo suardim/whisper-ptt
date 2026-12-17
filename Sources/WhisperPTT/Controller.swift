@@ -234,7 +234,7 @@ final class Controller {
     private func other(_ type: CGEventType) {
         let touches = switch session.state {
         case .pasted: type != .flagsChanged
-        case .editing: type == .leftMouseDown
+        case .editing: type != .keyDown && type != .flagsChanged
         default: false
         }
         if touches, pasted?.untouched == true {
@@ -505,16 +505,12 @@ final class Controller {
     private func replace() {
         guard case .pasted = session.state, let p = pasted, AXIsProcessTrusted(), canReplace(p) else { return showPasted(restart: false) }
         pasted?.inApp = p.text
+        copyToClipboard(p.text)
         postCommandZ()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            MainActor.assumeIsolated {
-                copyToClipboard(p.text)
-                postCommandV()
-                self.menu.setLast(p.text)
-                self.menu.setStatus("Substituído")
-                self.showPasted()
-            }
-        }
+        postCommandV()
+        menu.setLast(p.text)
+        menu.setStatus("Substituído")
+        showPasted()
     }
     private func beginEdit(_ shown: String, _ range: NSRange) {
         guard case .pasted(let id) = session.state else { return }
