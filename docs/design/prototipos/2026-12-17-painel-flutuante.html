@@ -1,0 +1,55 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:var(--font-sans,-apple-system,system-ui,sans-serif);color:var(--foreground,#171717);background:var(--background,#fff)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.cell{display:flex;flex-direction:column;gap:8px}
+.label{font-size:12px;color:var(--muted-foreground,#666);font-weight:600}
+.desk{padding:16px;border-radius:var(--radius,10px);background:linear-gradient(160deg,#1c1c22,#0b0b0e);min-height:170px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}
+.desk.light{background:linear-gradient(160deg,#e9ecf2,#cfd6e2)}
+.bar{position:absolute;top:0;left:0;right:0;height:22px;border-radius:var(--radius,10px) var(--radius,10px) 0 0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;align-items:center;padding:0 10px;gap:10px}
+.desk.light .bar{background:rgba(255,255,255,.55)}
+.mb{width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font-size:10px}
+.pill{width:100%;max-width:420px;box-sizing:border-box;background:rgba(30,30,34,.92);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 12px;color:#f2f2f5;font-size:13px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.top{display:flex;align-items:center;gap:8px;font-size:11px;color:#a1a1aa;margin-bottom:6px}
+.dot{width:8px;height:8px;border-radius:50%}
+.red{background:#ff453a}.orange{background:#ff9f0a}.green{background:#30d158}.blue{background:#0a84ff}
+.sp{flex:1}
+.kbd{border:1px solid rgba(255,255,255,.2);border-radius:4px;padding:0 4px;font-size:10px}
+.partial{color:#8e8e93}
+.chg{background:rgba(255,159,10,.22);border-radius:3px;padding:0 2px}
+.bad{text-decoration:underline wavy #ff9f0a;text-underline-offset:3px}
+.edit{background:#0a84ff;color:#fff;border-radius:4px;padding:0 4px}
+.learn{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1);display:flex;align-items:center;gap:8px;font-size:12px;color:#d4d4d8}
+.btn{border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:1px 8px;font-size:11px;color:#f2f2f5}
+.icon{width:12px;height:12px}
+.note{font-size:12px;color:var(--muted-foreground,#666);margin:0}
+</style></head><body>
+<div class="grid">
+
+<div class="cell"><div class="label">1 · A gravar (Option direito em baixo)</div>
+<div class="desk"><div class="bar"><span class="mb" style="color:#ff453a">●</span></div>
+<div class="pill"><div class="top"><span class="dot red"></span>A gravar · 0:07<span class="sp"></span><span>Whisper + Qwen</span></div>
+Eu queria fazer umas melhorias nessa aplicação, o ícone às vezes <span class="partial">desaparece quando o fundo…</span></div></div>
+<p class="note">Texto aparece enquanto falas. Cinzento = ainda pode mudar.</p></div>
+
+<div class="cell"><div class="label">2 · Qwen a rever (largaste a tecla)</div>
+<div class="desk"><div class="bar"><span class="mb" style="color:#ff9f0a">●</span></div>
+<div class="pill"><div class="top"><span class="dot orange"></span>Qwen a rever…<span class="sp"></span><span>1,2 s</span></div>
+Eu queria fazer umas melhorias nessa aplicação<span class="chg">.</span> <span class="chg">O</span> ícone<span class="chg">,</span> às vezes<span class="chg">,</span> desaparece quando o fundo está preto.</div></div>
+<p class="note">Laranja = o que o Qwen mudou. Sabes que está a trabalhar.</p></div>
+
+<div class="cell"><div class="label">3 · Colado</div>
+<div class="desk light"><div class="bar"><span class="mb" style="color:#111">●</span></div>
+<div class="pill"><div class="top"><span class="dot green"></span>Colado<span class="sp"></span><span>clica numa palavra para corrigir · some em 5 s</span></div>
+Fiz o deploy na <span class="bad">Versel</span> e abri o <span class="bad">pull request</span> no GitHub.</div></div>
+<p class="note">Fica uns segundos; passar o rato por cima segura-o aberto.</p></div>
+
+<div class="cell"><div class="label">4 · Corrigir uma palavra (aprende)</div>
+<div class="desk"><div class="bar"><span class="mb" style="color:#fff">●</span></div>
+<div class="pill"><div class="top"><span class="dot blue"></span>A corrigir<span class="sp"></span><span class="kbd">↵</span> guardar <span class="kbd">esc</span> sair</div>
+Fiz o deploy na <span class="edit">Vercel|</span> e abri o pull request no GitHub.
+<div class="learn">✓ Aprendi: <b>Versel → Vercel</b><span class="sp"></span><span class="btn">Desfazer</span><span class="btn">Substituir no texto</span></div></div></div>
+<p class="note">A correção vai para o dicionário sozinha. Próxima vez já sai certo.</p></div>
+
+</div>
+</body></html>
