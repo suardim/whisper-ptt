@@ -122,8 +122,8 @@ finalizing/refining/editing --press--> ignorado
 - Escondido nos terminais e no Orca (apps instaladas: `com.apple.Terminal`, `com.microsoft.VSCode`, `com.stablyai.orca`). Porquê: nos terminais o ⌘Z não desfaz o colar e o ⌘V duplicaria o texto; o Orca mistura terminais e chat.
 
 **Ícone**
-- 1.º ticket: diagnosticar com `diagnosing-bugs` e reproduzir o relato (fundo escuro, barra de menus cheia). Suspeitas: ícone escondido atrás do notch (cerca de 15 apps no arranque) ou a regra de ícones por app do macOS 26. A correção depende da causa.
-- `NSStatusItem` com SF Symbol `mic.fill` template, definido uma vez; o estado muda só a cor (memória: trocar a imagem crashava). `autosaveName` definido.
+- Diagnóstico (#4, 17/12): o ícone só desaparece ao gravar. Suspeita: a cor de estado aplicada ao template torna-o invisível no macOS 26. Decisão do Matheus: não investigar mais, porque o painel mostra o estado.
+- `NSStatusItem` com SF Symbol `mic.fill` template, definido uma vez e sempre igual: sem cor de estado nem troca de imagem (memória: trocar a imagem crashava). `autosaveName` definido.
 - Menu: estado, último texto, Auto-Type on/off, abrir dicionário, abrir histórico, abrir pasta de dados, sair.
 
 **Migração do Python**

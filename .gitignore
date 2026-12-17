@@ -4,3 +4,5 @@ __pycache__/
 history.txt
 .build/
 .swiftpm/
+refine-log.txt
+history.txt.bak

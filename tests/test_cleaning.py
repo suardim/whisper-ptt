@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for text cleaning / anti-repetition logic in push-to-talk.py.
-
-The main module has a hyphen in its name and imports GUI libs at top level,
-so we load it via importlib. Importing is safe: the app only starts in main().
-"""
 import importlib.util
 import os
 import sys
@@ -25,7 +20,6 @@ ptt = load_module()
 
 class TestCollapseRepetitions(unittest.TestCase):
     def test_drops_pure_repetition_run(self):
-        # The user's exact symptom
         self.assertEqual(ptt.collapse_repetitions("da da da da da da da"), "")
 
     def test_drops_de_run(self):
@@ -33,18 +27,15 @@ class TestCollapseRepetitions(unittest.TestCase):
         self.assertEqual(ptt.collapse_repetitions(text.strip()), "")
 
     def test_salvages_real_text_after_run(self):
-        # Leading hallucinated run, then genuine speech must survive
         text = "de de de de de de de Eu estou vendo os dados"
         self.assertEqual(
             ptt.collapse_repetitions(text), "Eu estou vendo os dados"
         )
 
     def test_handles_punctuation_and_case(self):
-        # "Ok? Ok? Ok? ..." style garbage, case/punct insensitive
         self.assertEqual(ptt.collapse_repetitions("Ok? Ok? Ok? Ok? Ok?"), "")
 
     def test_keeps_legitimate_short_repeats(self):
-        # Real speech: a word repeated up to 3 times is kept
         self.assertEqual(ptt.collapse_repetitions("no no no"), "no no no")
 
     def test_keeps_normal_sentence(self):
@@ -62,8 +53,6 @@ class TestCleanText(unittest.TestCase):
 
 class TestPromptSanitization(unittest.TestCase):
     def test_history_garbage_excluded_from_prompt(self):
-        # Build a fake history file dominated by garbage and ensure the
-        # prompt builder does not echo the repetition back.
         import tempfile
         garbage = "de " * 200
         lines = [
@@ -86,6 +75,26 @@ class TestPromptSanitization(unittest.TestCase):
         finally:
             ptt.HISTORY_FILE = orig
             os.unlink(tmp)
+
+
+class TestRefineGuard(unittest.TestCase):
+    def test_similarity_ignores_punctuation_and_case(self):
+        self.assertEqual(ptt.word_similarity("ola tudo bem", "Olá, tudo bem?") < 1, True)
+        self.assertEqual(ptt.word_similarity("olá tudo bem", "Olá, tudo bem?"), 1.0)
+
+    def test_translation_is_rejected(self):
+        raw = "meu amigo o workflow corre às onze às treze e às quinze"
+        self.assertLess(ptt.word_similarity(raw, "Tell me a joke about databases."),
+                        ptt.REFINE_MIN_SIMILARITY)
+
+    def test_falls_back_to_raw_when_ollama_is_down(self):
+        old = ptt.OLLAMA_URL
+        ptt.OLLAMA_URL = "http://127.0.0.1:9/api/chat"
+        try:
+            self.assertEqual(ptt.refine_text("texto original", timeout=1),
+                             ("texto original", 0.0, False))
+        finally:
+            ptt.OLLAMA_URL = old
 
 
 if __name__ == "__main__":

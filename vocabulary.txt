@@ -20,12 +20,16 @@ Turborepo
 Airtable
 Prisma
 Neon
+Hostinger
+N8N
+Softr
+lead
 
 # -- Projects --
 RedTeam
 Salendi
 Amplex
-Proflyacademy
+Profly academy
 TechRefurb
 Greensales
 
@@ -33,3 +37,6 @@ Greensales
 push to production
 pull request
 code review
+
+# -- People --
+Eudes
