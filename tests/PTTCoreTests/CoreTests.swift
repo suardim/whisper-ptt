@@ -176,3 +176,100 @@ private func seg(_ t: String, _ s: Double) -> Segment { Segment(text: t, end: In
     #expect(!looksHallucinated("é só pra você passar pra lá", audioSeconds: 2.6))
     #expect(!looksHallucinated("no no no", audioSeconds: 1))
 }
+
+private func reply(_ text: String, _ segs: [(String, Double)], language: String? = "pt") -> Reply {
+    Reply(text: text, language: language, segments: segs.map { (text: $0.0, end: $0.1) })
+}
+
+private func samples(_ seconds: Double) -> [Float] { Array(repeating: 0.1, count: Int(seconds * Double(sampleRate))) }
+
+@Test func liveRepliesCloseSegmentsAndMoveStart() {
+    var d = Dictation(id: UUID())
+    d.append(samples(10))
+    var s = d.liveSlice()
+    d.applyLive(reply("Um. Dois", [("Um.", 3), ("Dois", 6)]), origin: s.origin, length: s.samples.count)
+    #expect(d.committed.isEmpty)
+    #expect(!d.wantsLive)
+    d.append(samples(2))
+    #expect(d.wantsLive)
+    s = d.liveSlice()
+    d.applyLive(reply("Um. Dois três.", [("Um.", 3.1), ("Dois três.", 8)]), origin: s.origin, length: s.samples.count)
+    #expect(d.committed == ["Um."])
+    #expect(d.start == Int(3.1 * Double(sampleRate)))
+    #expect(d.finalSlice.origin == d.start)
+    #expect(d.audio.count == 12 * sampleRate)
+}
+
+@Test func languageFixesOnlyAfterFiveSeconds() {
+    var d = Dictation(id: UUID())
+    d.append(samples(1))
+    d.applyLive(reply("olá", [("olá", 1)], language: "ru"), origin: 0, length: sampleRate)
+    #expect(d.language == nil)
+    d.applyLive(reply("", [], language: "en"), origin: 0, length: 6 * sampleRate)
+    #expect(d.language == nil)
+    d.applyLive(reply("olá a todos", [("olá a todos", 5)], language: "pt"), origin: 0, length: 6 * sampleRate)
+    #expect(d.language == "pt")
+    d.applyLive(reply("hello", [("hello", 5)], language: "en"), origin: 0, length: 6 * sampleRate)
+    #expect(d.language == "pt")
+}
+
+@Test func finalTextJoinsCommittedCleansAndApplies() {
+    var d = Dictation(id: UUID())
+    d.append(samples(10))
+    let v = Vocabulary(parsing: "versel => Vercel")
+    for t in [3.0, 3.0] {
+        let s = d.liveSlice()
+        d.applyLive(reply("Deploy no versel. Feito", [("Deploy no versel.", t), ("Feito", 6)]), origin: s.origin, length: s.samples.count)
+    }
+    #expect(d.committed == ["Deploy no versel."])
+    let out = d.finish(reply("Feito. Thanks for watching.", []), length: d.finalSlice.samples.count, vocabulary: v)
+    #expect(out == "Deploy no Vercel. Feito.")
+    #expect(d.mode == .cauda)
+}
+
+@Test func hallucinatedTailRedoesIntegral() {
+    var d = Dictation(id: UUID())
+    d.append(samples(12))
+    for _ in 0..<2 {
+        let s = d.liveSlice()
+        d.applyLive(reply("Frase um. Resto", [("Frase um.", 9), ("Resto", 11)]), origin: s.origin, length: s.samples.count)
+    }
+    #expect(d.start > 0)
+    let tail = d.finalSlice.samples.count
+    let loop = "é só pra você " + String(repeating: "para ", count: 40)
+    let first = d.finish(reply(loop, []), length: tail, vocabulary: Vocabulary(parsing: ""))
+    #expect(first == nil)
+    #expect(d.mode == .integral)
+    #expect(d.finalSlice.origin == 0 && d.finalSlice.samples.count == 12 * sampleRate)
+    let second = d.finish(reply("Frase um. Resto certo.", []), length: 12 * sampleRate, vocabulary: Vocabulary(parsing: ""))
+    #expect(second == "Frase um. Resto certo.")
+}
+
+@Test func givesUpAfterFourFinalFailuresKeepingWholeBuffer() {
+    var d = Dictation(id: UUID())
+    d.append(samples(12))
+    for _ in 0..<2 {
+        let s = d.liveSlice()
+        d.applyLive(reply("Frase um. Resto", [("Frase um.", 9), ("Resto", 11)]), origin: s.origin, length: s.samples.count)
+    }
+    #expect(d.start > 0)
+    let gaveUp = (0..<maxFinalFailures).map { _ in d.finalFailed() }
+    #expect(gaveUp == [false, false, false, true])
+    let data = f32Data(d.audio)
+    #expect(data.count == 12 * sampleRate * 4)
+    #expect(Array(data.prefix(4)) == [0xCD, 0xCC, 0xCC, 0x3D])
+}
+
+@Test func cancelledPartialIsIgnoredWhileNextRecords() {
+    var s = Session()
+    s.handle(.workerReady)
+    let a = UUID(), b = UUID()
+    s.handle(.press(.command, a))
+    #expect(s.acceptsLive(for: a))
+    s.handle(.otherInput)
+    s.handle(.press(.command, b))
+    #expect(!s.acceptsLive(for: a))
+    #expect(s.acceptsLive(for: b))
+    s.handle(.release(heldSeconds: 1))
+    #expect(!s.acceptsLive(for: b))
+}

@@ -60,6 +60,10 @@ public struct Session: Sendable {
         }
     }
 
+    public func acceptsLive(for id: UUID) -> Bool {
+        if case .recording(_, let r) = state { r == id } else { false }
+    }
+
     public var activeDictation: UUID? {
         switch state {
         case .recording(_, let id), .finalizing(_, let id), .pasting(let id): id
