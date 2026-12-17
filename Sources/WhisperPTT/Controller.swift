@@ -26,6 +26,7 @@ final class Controller {
     private let tap = KeyTap()
     private let menu: StatusMenu
     private var d: Dictation?
+    private var delivering: (id: UUID, text: String)?
     private var vocabulary = Vocabulary(parsing: "")
     private var prompt = ""
     private var inFlight: InFlight?
@@ -72,6 +73,10 @@ final class Controller {
     func stop() {
         recorder.stop()
         worker.stop()
+        if let p = delivering {
+            store.record(p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,")
+            store.log("ditado \(p.id) ficou no clipboard: a app saiu antes de colar")
+        }
         if let dd = d, session.activeDictation == dd.id, !dd.audio.isEmpty {
             _ = saveOnExit(dd.id, dd.audio)
         }
@@ -314,12 +319,15 @@ final class Controller {
         session.handle(.finalText(dd.id, empty: false))
         let written = copyToClipboard(text)
         let front = pressPID
+        delivering = (dd.id, text)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             MainActor.assumeIsolated { self.paste(dd, text, front: front, written: written, finalMs: finalMs) }
         }
     }
 
     private func paste(_ dd: Dictation, _ text: String, front: pid_t?, written: Int, finalMs: Int) {
+        guard delivering?.id == dd.id else { return }
+        delivering = nil
         var total = ""
         let trusted = AXIsProcessTrusted()
         let samePID = NSWorkspace.shared.frontmostApplication?.processIdentifier == front

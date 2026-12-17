@@ -23,6 +23,9 @@ import Testing
     #expect(clean("Vou fazer isso.", isLast: true) == "Vou fazer isso.")
     #expect(clean("Mandei para o Bayou.", isLast: true) == "Mandei para o Bayou.")
     #expect(clean("I agree with you. Thanks for watching.", isLast: true) == "I agree with you.")
+    #expect(clean("I agree with you.", isLast: true) == "I agree with you.")
+    #expect(clean("Então, bye.", isLast: true) == "Então, bye.")
+    #expect(clean("Bye.", isLast: true) == "")
 }
 
 @Test func cleanKeepsHallucinationsWhenNotLast() {
