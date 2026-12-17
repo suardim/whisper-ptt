@@ -1,10 +1,32 @@
 @preconcurrency import AVFoundation
 import PTTCore
 
+final class PendingBlocks: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [(UUID, [Float])] = []
+
+    func add(_ id: UUID, _ samples: [Float]) {
+        lock.lock()
+        items.append((id, samples))
+        lock.unlock()
+    }
+
+    func take() -> [(UUID, [Float])] {
+        lock.lock()
+        defer { items = []; lock.unlock() }
+        return items
+    }
+}
+
 @MainActor
 final class Recorder {
     var onSamples: (UUID, [Float]) -> Void = { _, _ in }
     private let engine = AVAudioEngine()
+    private let pending = PendingBlocks()
+
+    func flush() {
+        for (id, samples) in pending.take() { onSamples(id, samples) }
+    }
 
     func start(_ id: UUID) throws {
         let input = engine.inputNode
@@ -15,8 +37,9 @@ final class Recorder {
             throw CocoaError(.featureUnsupported)
         }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 4096, format: inFormat, block: Self.tapBlock(converter, outFormat) { samples in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.onSamples(id, samples) } }
+        input.installTap(onBus: 0, bufferSize: 4096, format: inFormat, block: Self.tapBlock(converter, outFormat) { [pending] samples in
+            pending.add(id, samples)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.flush() } }
         })
         engine.prepare()
         do {

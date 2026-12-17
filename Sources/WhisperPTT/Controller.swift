@@ -72,6 +72,7 @@ final class Controller {
 
     func stop() {
         recorder.stop()
+        recorder.flush()
         worker.stop()
         if let p = delivering {
             store.record(p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,")
