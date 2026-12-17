@@ -39,15 +39,15 @@ private func numbers(_ s: String) -> [String] {
     return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }
 }
 
-private let fillers: Set<String> = ["hã", "ha", "hum", "hm", "hmm", "eh", "é", "ah", "uh", "um", "tipo", "né", "ne", "assim", "então", "entao", "pois", "bem", "olha", "like", "well"]
+private let fillers: Set<String> = ["hã", "hum", "hm", "hmm", "eh", "ah", "uh", "né"]
 
 private func onlyDeletions(_ raw: String, _ out: String) -> Bool {
-    let r = plainWords(raw), o = plainWords(out).map { $0.folding(options: .diacriticInsensitive, locale: nil) }
+    let fold = { (w: String) in w.folding(options: .diacriticInsensitive, locale: nil) }
+    let o = plainWords(out).map(fold)
     var j = 0
-    for (i, w) in r.enumerated() {
-        if j < o.count, w.folding(options: .diacriticInsensitive, locale: nil) == o[j] { j += 1; continue }
-        let repeated = r[max(0, i - 4)..<i].contains(w) || (i + 1 < r.count && r[i + 1] == w)
-        guard fillers.contains(w) || repeated else { return false }
+    for w in plainWords(raw) {
+        if j < o.count, fold(w) == o[j] { j += 1; continue }
+        guard fillers.contains(w) else { return false }
     }
     return j == o.count
 }
