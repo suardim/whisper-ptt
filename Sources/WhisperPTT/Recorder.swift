@@ -3,10 +3,10 @@ import PTTCore
 
 @MainActor
 final class Recorder {
-    var onSamples: ([Float]) -> Void = { _ in }
+    var onSamples: (UUID, [Float]) -> Void = { _, _ in }
     private let engine = AVAudioEngine()
 
-    func start() throws {
+    func start(_ id: UUID) throws {
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
         guard inFormat.sampleRate > 0,
@@ -16,7 +16,7 @@ final class Recorder {
         }
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat, block: Self.tapBlock(converter, outFormat) { samples in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.onSamples(samples) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.onSamples(id, samples) } }
         })
         engine.prepare()
         do {

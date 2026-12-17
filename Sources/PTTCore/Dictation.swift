@@ -24,12 +24,22 @@ public struct Dictation {
     public private(set) var language: String?
     public private(set) var mode = Mode.cauda
     public private(set) var finalFailures = 0
+    public private(set) var sealed = false
     var prev: [Segment] = []
     var lastLive = 0
 
     public init(id: UUID) { self.id = id }
 
-    public mutating func append(_ samples: [Float]) { audio += samples }
+    mutating func append(_ samples: [Float]) { audio += samples }
+
+    @discardableResult
+    public mutating func append(_ samples: [Float], from source: UUID) -> Bool {
+        guard source == id, !sealed else { return false }
+        append(samples)
+        return true
+    }
+
+    public mutating func seal() { sealed = true }
 
     public var wantsLive: Bool { audio.count - lastLive >= sampleRate }
 

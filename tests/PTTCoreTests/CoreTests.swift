@@ -285,3 +285,28 @@ private func samples(_ seconds: Double) -> [Float] { Array(repeating: 0.1, count
     #expect(d.committed.isEmpty)
     #expect(d.start == 0)
 }
+
+@Test func blocksFromAnotherDictationAreIgnored() {
+    let a = UUID(), b = UUID()
+    var d = Dictation(id: b)
+    let foreign = d.append(samples(1), from: a)
+    #expect(!foreign)
+    #expect(d.audio.isEmpty)
+    let own = d.append(samples(1), from: b)
+    #expect(own)
+    #expect(d.audio.count == sampleRate)
+}
+
+@Test func sealKeepsEveryQueuedBlockAndRejectsLateOnes() {
+    var d = Dictation(id: UUID())
+    let id = d.id
+    let accepted = (0..<3).map { _ in d.append(samples(0.5), from: id) }
+    #expect(accepted == [true, true, true])
+    #expect(!d.sealed)
+    d.seal()
+    #expect(d.sealed)
+    let late = d.append(samples(0.5), from: id)
+    #expect(!late)
+    #expect(d.audio.count == Int(1.5 * Double(sampleRate)))
+    #expect(d.finalSlice.samples.count == d.audio.count)
+}

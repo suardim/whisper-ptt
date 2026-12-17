@@ -42,7 +42,7 @@ final class Controller {
         worker.onReady = { [unowned self] in workerReady() }
         worker.onMessage = { [unowned self] in received($0) }
         worker.onExit = { [unowned self] in workerExited() }
-        recorder.onSamples = { [unowned self] in samples($0) }
+        recorder.onSamples = { [unowned self] in samples($0, $1) }
         tap.onPress = { [unowned self] in press() }
         tap.onRelease = { [unowned self] in release() }
         tap.onOther = { [unowned self] in other() }
@@ -93,7 +93,7 @@ final class Controller {
         pressedAt = Date()
         pressPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         do {
-            try recorder.start()
+            try recorder.start(id)
         } catch {
             store.log("microfone falhou: \(error)")
             session.handle(.otherInput)
@@ -134,18 +134,24 @@ final class Controller {
         releasedAt = Date()
         if inFlight != nil { waitStartedAt = releasedAt }
         menu.setStatus("A transcrever…")
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.pump() } }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.sealCapture(id) } }
     }
 
-    private func samples(_ s: [Float]) {
-        guard let id = d?.id, session.activeDictation == id, finalStartedAt == nil else { return }
-        d?.append(s)
+    private func sealCapture(_ id: UUID) {
+        guard d?.id == id else { return }
+        d?.seal()
         pump()
+    }
+
+    private func samples(_ id: UUID, _ s: [Float]) {
+        guard session.activeDictation == id, d?.append(s, from: id) == true else { return }
+        if session.acceptsLive(for: id) { pump() }
     }
 
     private func pump() {
         guard worker.ready, inFlight == nil, var dd = d else { return }
         if session.state == .finalizing(.command, dd.id) {
+            guard dd.sealed else { return }
             if let w = waitStartedAt { esperaMs = ms(since: w) }
             waitStartedAt = nil
             if finalStartedAt == nil { finalStartedAt = Date() }
