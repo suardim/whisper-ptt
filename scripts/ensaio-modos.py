@@ -50,12 +50,12 @@ class Worker:
         assert json.loads(self.p.stdout.readline()) == {"ready": True}
         self.n = 0
 
-    def run(self, audio, prompt, language):
+    def run(self, audio, prompt, language, fast=False):
         self.n += 1
         with tempfile.NamedTemporaryFile(suffix=".f32", delete=False) as f:
             audio.astype("<f4").tofile(f)
         t0 = time.perf_counter()
-        self.p.stdin.write(json.dumps({"id": self.n, "audio": f.name, "prompt": prompt, "language": language}) + "\n")
+        self.p.stdin.write(json.dumps({"id": self.n, "audio": f.name, "prompt": prompt, "language": language, "fast": fast}) + "\n")
         self.p.stdin.flush()
         r = json.loads(self.p.stdout.readline())
         elapsed = time.perf_counter() - t0
@@ -64,8 +64,12 @@ class Worker:
         return r, elapsed
 
 
+def absolute_segments(segments, origin):
+    return [(s["text"], origin + round(s["end"] * SR)) for s in segments if s["text"]]
+
+
 def closed_segments(prev, cur, origin, sent_len):
-    cur = [(s["text"], origin + round(s["end"] * SR)) for s in cur if s["text"]]
+    cur = absolute_segments(cur, origin)
     closed = []
     for i, (text, end) in enumerate(cur[:-1]):
         if end > origin + sent_len or i >= len(prev):
@@ -83,10 +87,13 @@ def simulate(worker, audio, prompt):
     prev, language, espera = [], None, 0.0
     t = SR
     while t < dur:
-        r, e = worker.run(audio[start:t], prompt, language)
+        r, e = worker.run(audio[start:t], prompt, language, fast=True)
         if language is None and r["text"] and t - start >= 5 * SR:
             language = r["language"]
-        closed, prev = closed_segments(prev, r["segments"], start, t - start)
+        if language is None:
+            closed, prev = [], absolute_segments(r["segments"], start)
+        else:
+            closed, prev = closed_segments(prev, r["segments"], start, t - start)
         if closed:
             committed += [c[0] for c in closed]
             start = closed[-1][1]
