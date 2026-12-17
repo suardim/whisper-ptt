@@ -14,6 +14,8 @@ final class Panel {
     var onCommit: (String, String, String) -> Void = { _, _, _ in }
     var onCancel: () -> Void = {}
     var onUndo: () -> Void = {}
+    var onLock: () -> Void = {}
+    var onStop: () -> Void = {}
     private(set) var state: PanelState?
     private let window: FloatingPanel
     private let view = PanelView(frame: .zero)
@@ -36,10 +38,13 @@ final class Panel {
         view.onCommit = { [unowned self] in onCommit($0, $1, $2) }
         view.onCancel = { [unowned self] in onCancel() }
         view.onUndo = { [unowned self] in onUndo() }
+        view.onLock = { [unowned self] in onLock() }
+        view.onStop = { [unowned self] in onStop() }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [unowned self] _ in
             MainActor.assumeIsolated { if case .editing = state { onCancel() } }
         }
     }
+    func contains(_ point: NSPoint) -> Bool { state != nil && window.frame.contains(point) }
     func beginEdit(_ text: String, _ range: NSRange) {
         show(.editing(text, range))
         window.allowsKey = true

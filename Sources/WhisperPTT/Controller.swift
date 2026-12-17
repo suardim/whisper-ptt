@@ -61,6 +61,11 @@ final class Controller {
         tap.onPress = { [unowned self] in press($0) }
         tap.onRelease = { [unowned self] in release($0) }
         tap.onOther = { [unowned self] in other() }
+        tap.onEscape = { [unowned self] in escape() }
+        tap.isLocked = { [unowned self] in session.locked }
+        tap.overPanel = { [unowned self] in panel.contains(NSEvent.mouseLocation) }
+        panel.onLock = { [unowned self] in lock() }
+        panel.onStop = { [unowned self] in stopLocked() }
         menu.onRetry = { [unowned self] in retrySave() }
         panel.onExpire = { [unowned self] in session.handle(.dismiss) }
         panel.onWord = { [unowned self] in beginEdit($0, $1) }
@@ -130,7 +135,7 @@ final class Controller {
 
     private func showLive(transcribing: Bool = false) {
         let (white, grey) = d?.display ?? ("", "")
-        panel.show(transcribing ? .transcribing(white: white, grey: grey) : .recording(since: pressedAt, white: white, grey: grey, qwen: key == .option))
+        panel.show(transcribing ? .transcribing(white: white, grey: grey) : .recording(since: pressedAt, white: white, grey: grey, qwen: key == .option, locked: session.locked))
     }
 
     private func workerReady() {
@@ -151,6 +156,12 @@ final class Controller {
     }
 
     private func press(_ pressed: Key) {
+        if session.locked {
+            guard case .recording(let k, let lockedID) = session.state, k == pressed else { return }
+            session.handle(.press(pressed, UUID()))
+            if finalizing(lockedID) { finishLocked(lockedID) }
+            return
+        }
         let id = UUID()
         session.handle(.press(pressed, id))
         guard session.acceptsLive(for: id) else { return }
@@ -184,8 +195,33 @@ final class Controller {
         }
     }
 
+    private func lock() {
+        guard case .recording = session.state, !session.locked else { return }
+        session.handle(.lock)
+        menu.setStatus("A gravar (bloqueado)…")
+        showLive()
+    }
+
+    private func stopLocked() {
+        guard session.locked, case .recording(_, let id) = session.state else { return }
+        session.handle(.stop)
+        if finalizing(id) { finishLocked(id) }
+    }
+
+    private func finishLocked(_ id: UUID) {
+        pressPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        beginFinalizing(id)
+    }
+
+    private func escape() {
+        guard session.locked else { return }
+        session.handle(.escape)
+        guard session.state == .idle else { return }
+        cancel(readyText)
+    }
+
     private func other() {
-        guard case .recording = session.state else { return }
+        guard case .recording = session.state, !session.locked else { return }
         session.handle(.otherInput)
         cancel(readyText)
     }
@@ -208,9 +244,13 @@ final class Controller {
     }
 
     private func release(_ released: Key) {
-        guard case .recording(let k, let id) = session.state, k == released else { return }
+        guard case .recording(let k, let id) = session.state, k == released, !session.locked else { return }
         session.handle(.release(heldSeconds: Date().timeIntervalSince(pressedAt)))
         guard finalizing(id) else { return cancel(readyText) }
+        beginFinalizing(id)
+    }
+
+    private func beginFinalizing(_ id: UUID) {
         recorder.stop()
         play("Pop")
         releasedAt = Date()

@@ -18,6 +18,9 @@ public enum Event: Equatable, Sendable {
     case workerReady
     case press(Key, UUID)
     case otherInput
+    case lock
+    case stop
+    case escape
     case release(heldSeconds: Double)
     case watchdog(UUID)
     case finalText(UUID, empty: Bool)
@@ -35,6 +38,11 @@ public let watchdogSeconds = 300.0
 
 public struct Session: Sendable {
     public private(set) var state: State = .loading
+    private var lockedID: UUID?
+
+    public var locked: Bool {
+        if case .recording(_, let id) = state { lockedID == id } else { false }
+    }
 
     public init() {}
 
@@ -44,6 +52,16 @@ public struct Session: Sendable {
             state = .idle
         case (.idle, .press(let k, let id)), (.pasted, .press(let k, let id)), (.copied, .press(let k, let id)):
             state = .recording(k, id)
+        case (.recording, .lock):
+            if case .recording(_, let id) = state { lockedID = id }
+        case (.recording(let k, let id), .press(let p, _)) where locked && p == k:
+            state = .finalizing(k, id)
+        case (.recording(let k, let id), .stop) where locked:
+            state = .finalizing(k, id)
+        case (.recording, .escape) where locked:
+            state = .idle
+        case (.recording, .otherInput) where locked, (.recording, .release) where locked:
+            break
         case (.recording, .otherInput):
             state = .idle
         case (.recording(let k, let id), .release(let held)):
