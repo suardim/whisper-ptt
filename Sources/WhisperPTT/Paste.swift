@@ -27,12 +27,6 @@ func focusedElement() -> AXUIElement? {
     return (value as! AXUIElement)
 }
 
-func sameFocus(_ released: AXUIElement?, _ now: AXUIElement?) -> Bool {
-    guard let released else { return true }
-    guard let now else { return false }
-    return CFEqual(released, now)
-}
-
 func play(_ name: String) {
     NSSound(named: name)?.play()
 }

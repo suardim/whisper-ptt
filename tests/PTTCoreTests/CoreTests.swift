@@ -329,3 +329,18 @@ private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool 
     #expect(outcome(autoType: false, clipboardIntact: false) == .clipboardChanged)
     #expect(outcome(samePID: false, sameFocus: false, clipboardIntact: false) == .clipboardChanged)
 }
+
+@Test func focusPolicyFallsBackToAppOnlyWhenNothingWasCaptured() {
+    #expect(focusUnchanged(released: Int?.none, now: 1, equal: ==))
+    #expect(focusUnchanged(released: Int?.none, now: Int?.none, equal: ==))
+    #expect(!focusUnchanged(released: 1, now: Int?.none, equal: ==))
+    #expect(focusUnchanged(released: 1, now: 1, equal: ==))
+    #expect(!focusUnchanged(released: 1, now: 2, equal: ==))
+}
+
+@Test func tapReenableOnlyReleasesWhenNoCommandKeyIsDown() {
+    #expect(rightCommandReleased(flags: 0x100))
+    #expect(!rightCommandReleased(flags: 0x100110))
+    #expect(!rightCommandReleased(flags: 0x100108))
+    #expect(!rightCommandReleased(flags: 0x100100))
+}

@@ -320,7 +320,7 @@ final class Controller {
         var total = ""
         let trusted = AXIsProcessTrusted()
         let samePID = NSWorkspace.shared.frontmostApplication?.processIdentifier == front
-        let focusOK = sameFocus(releaseFocus, trusted ? focusedElement() : nil)
+        let focusOK = focusUnchanged(released: releaseFocus, now: trusted ? focusedElement() : nil) { CFEqual($0, $1) }
         let outcome = pasteOutcome(autoType: StatusMenu.autoType, trusted: trusted, samePID: samePID, sameFocus: focusOK,
                                    clipboardIntact: NSPasteboard.general.changeCount == written)
         switch outcome {

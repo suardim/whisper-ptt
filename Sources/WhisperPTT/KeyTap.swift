@@ -1,9 +1,9 @@
 import CoreGraphics
 import Foundation
+import PTTCore
 
 let ownEventMarker: Int64 = 0x5750_5454
 private let rightCommandKeycode: Int64 = 54
-private let rightCommandBit: UInt64 = 0x10
 private let leftCommandBit: UInt64 = 0x08
 
 @MainActor
@@ -34,15 +34,10 @@ final class KeyTap {
         CGEvent.tapEnable(tap: port, enable: true)
     }
 
-    private func rightCommandReleased() -> Bool {
-        let flags = CGEventSource.flagsState(.combinedSessionState)
-        return flags.rawValue & rightCommandBit == 0 && !flags.contains(.maskCommand)
-    }
-
     private func handle(_ type: CGEventType, _ event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            if down, rightCommandReleased() {
+            if down, rightCommandReleased(flags: CGEventSource.flagsState(.combinedSessionState).rawValue) {
                 down = false
                 onRelease()
             }
