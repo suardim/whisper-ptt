@@ -50,18 +50,31 @@ struct Store {
 
     @discardableResult
     func record(_ text: String, at date: Date, timing: String) -> Bool {
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
         do {
-            let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
             try append("[\(stamp(date))] \(flat)", to: historyURL)
+        } catch {
+            log("histórico falhou: \(error)")
+            return false
+        }
+        do {
             if !FileManager.default.fileExists(atPath: timingsURL.path) {
                 try append("ditado,largou,tecla,modo,duracao_s,espera_ms,final_ms,qwen_ms,total_ms", to: timingsURL)
             }
             try append(timing, to: timingsURL)
-            return true
         } catch {
-            log("registo falhou: \(error)")
-            return false
+            log("timings falhou: \(error)")
         }
+        return true
+    }
+
+    @discardableResult
+    func recordOrKeep(_ id: UUID, _ text: String, at date: Date, timing: String) -> Bool {
+        if record(text, at: date, timing: timing) { return true }
+        for folder in [failedDir, tempFailedDir] {
+            if (try? saveFailed(id, Data(text.utf8), ext: "txt", in: folder)) != nil { return true }
+        }
+        return false
     }
 
     func saveFailed(_ id: UUID, _ audio: [Float], in folder: URL? = nil) throws {

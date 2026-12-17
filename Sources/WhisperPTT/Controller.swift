@@ -76,12 +76,8 @@ final class Controller {
         recorder.flush()
         worker.stop()
         if let p = delivering {
-            if !store.record(p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,") {
-                for folder in [store.failedDir, store.tempFailedDir] {
-                    if (try? store.saveFailed(p.id, Data(p.text.utf8), ext: "txt", in: folder)) != nil { break }
-                }
-            }
-            store.log("ditado \(p.id) ficou no clipboard: a app saiu antes de colar")
+            let kept = store.recordOrKeep(p.id, p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,")
+            store.log("ditado \(p.id) não colado: a app saiu antes de colar\(kept ? "" : "; não consegui guardar o texto")")
         }
         if let dd = d, session.activeDictation == dd.id, !dd.audio.isEmpty {
             _ = saveOnExit(dd.id, dd.audio)
@@ -366,6 +362,6 @@ final class Controller {
         session.handle(.dismiss)
         menu.setLast(text)
         let dur = String(format: "%.1f", Double(dd.audio.count) / Double(sampleRate))
-        store.record(text, at: Date(), timing: "\(dd.id),\(stamp(releasedAt)),cmd,\(dd.mode.rawValue),\(dur),\(esperaMs),\(finalMs),,\(total)")
+        store.recordOrKeep(dd.id, text, at: Date(), timing: "\(dd.id),\(stamp(releasedAt)),cmd,\(dd.mode.rawValue),\(dur),\(esperaMs),\(finalMs),,\(total)")
     }
 }
