@@ -9,8 +9,8 @@ if [[ $APP != *.app ]]; then
   echo "destino tem de acabar em .app: $APP"
   exit 2
 fi
-if [[ -e $APP && ! -f $APP/Contents/Info.plist ]]; then
-  echo "destino existe e não é uma app: $APP"
+if [[ -e $APP ]]; then
+  echo "destino já existe; apaga-o primeiro: $APP"
   exit 2
 fi
 for V in "$PRODUCT" "$ID" "$NAME"; do
@@ -43,12 +43,9 @@ codesign --force --options runtime --entitlements /dev/stdin --sign "whisper-ptt
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/></dict></plist>
 ENT
-if [[ -e $APP ]]; then
-  mv "$APP" "$TMP/old.app"
-fi
-if ! mv "$NEW" "$APP"; then
-  [[ -e $TMP/old.app ]] && mv "$TMP/old.app" "$APP"
-  echo "falhou ao instalar; destino anterior reposto"
+if ! mkdir "$APP"; then
+  echo "destino criado por outro processo: $APP"
   exit 1
 fi
+mv "$NEW/Contents" "$APP/Contents"
 codesign -dvvv "$APP" 2>&1 | grep -E "^(Identifier|CDHash|Authority)="
