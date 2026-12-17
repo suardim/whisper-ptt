@@ -3,15 +3,14 @@ import Foundation
 import PTTCore
 
 let ownEventMarker: Int64 = 0x5750_5454
-private let rightCommandKeycode: Int64 = 54
 
 @MainActor
 final class KeyTap {
-    var onPress: () -> Void = {}
-    var onRelease: () -> Void = {}
+    var onPress: (Key) -> Void = { _ in }
+    var onRelease: (Key) -> Void = { _ in }
     var onOther: () -> Void = {}
     private var tap: CFMachPort?
-    private var down = false
+    private var held: Set<Key> = []
 
     var installed: Bool { tap != nil }
 
@@ -36,30 +35,28 @@ final class KeyTap {
     private func handle(_ type: CGEventType, _ event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            if down, rightCommandReleased(flags: CGEventSource.flagsState(.combinedSessionState).rawValue) {
-                down = false
-                onRelease()
+            let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
+            for key in held where keyReleased(key, flags: flags) {
+                held.remove(key)
+                onRelease(key)
             }
             return
         }
         if event.getIntegerValueField(.eventSourceUserData) == ownEventMarker { return }
-        guard type == .flagsChanged else {
+        guard type == .flagsChanged, let key = Key(keycode: event.getIntegerValueField(.keyboardEventKeycode)) else {
             onOther()
             return
         }
-        guard event.getIntegerValueField(.keyboardEventKeycode) == rightCommandKeycode else {
-            onOther()
-            return
-        }
-        let flags = event.flags
-        let isDown = flags.rawValue & rightCommandBit != 0
-        guard isDown != down else { return }
-        down = isDown
+        let flags = event.flags.rawValue
+        let isDown = flags & key.bit != 0
+        guard isDown != held.contains(key) else { return }
+        if isDown { held.insert(key) } else { held.remove(key) }
         if !isDown {
-            onRelease()
-        } else if flags.rawValue & leftCommandBit == 0,
-                  flags.intersection([.maskShift, .maskControl, .maskAlternate]).isEmpty {
-            onPress()
+            onRelease(key)
+        } else if dictationKeyAllowed(key, flags: flags) {
+            onPress(key)
+        } else {
+            onOther()
         }
     }
 }

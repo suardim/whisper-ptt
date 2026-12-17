@@ -15,7 +15,7 @@ private struct Unsaved {
     let file: URL?
 }
 
-private let readyText = "Pronto — mantém ⌘ direito"
+private let readyText = "Pronto — mantém ⌘ direito (Whisper) ou ⌥ direito (Whisper + Qwen)"
 
 @MainActor
 final class Controller {
@@ -27,6 +27,9 @@ final class Controller {
     private let menu: StatusMenu
     private let panel = Panel()
     private var d: Dictation?
+    private var key = Key.command
+    private var refinement = Refinement()
+    private var refineStartedAt: Date?
     private var delivering: (id: UUID, text: String)?
     private var vocabulary = Vocabulary(parsing: "")
     private var prompt = ""
@@ -52,8 +55,8 @@ final class Controller {
         worker.onMessage = { [unowned self] in received($0) }
         worker.onExit = { [unowned self] in workerExited() }
         recorder.onSamples = { [unowned self] in samples($0, $1) }
-        tap.onPress = { [unowned self] in press() }
-        tap.onRelease = { [unowned self] in release() }
+        tap.onPress = { [unowned self] in press($0) }
+        tap.onRelease = { [unowned self] in release($0) }
         tap.onOther = { [unowned self] in other() }
         menu.onRetry = { [unowned self] in retrySave() }
         panel.onExpire = { [unowned self] in session.handle(.dismiss) }
@@ -72,6 +75,7 @@ final class Controller {
         }
         panel.show(.note("A preparar o modelo…", autoHide: false))
         worker.start()
+        Task { _ = await Ollama.refine("teste", timeout: 60) }
     }
 
     func stop() {
@@ -79,10 +83,10 @@ final class Controller {
         recorder.flush()
         worker.stop()
         if let p = delivering {
-            let kept = store.recordOrKeep(p.id, p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,")
+            let kept = store.recordOrKeep(p.id, p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),\(keyName),saiu,,,,,")
             store.log("ditado \(p.id) não colado: a app saiu antes de colar\(kept ? "" : "; não consegui guardar o texto")")
         }
-        if let dd = d, session.activeDictation == dd.id, !dd.audio.isEmpty {
+        if delivering == nil, let dd = d, session.activeDictation == dd.id, !dd.audio.isEmpty {
             _ = saveOnExit(dd.id, dd.audio)
         }
         for (id, u) in unsaved {
@@ -119,7 +123,7 @@ final class Controller {
 
     private func showLive(transcribing: Bool = false) {
         let (white, grey) = d?.display ?? ("", "")
-        panel.show(transcribing ? .transcribing(white: white, grey: grey) : .recording(since: pressedAt, white: white, grey: grey))
+        panel.show(transcribing ? .transcribing(white: white, grey: grey) : .recording(since: pressedAt, white: white, grey: grey, qwen: key == .option))
     }
 
     private func workerReady() {
@@ -133,10 +137,19 @@ final class Controller {
         pump()
     }
 
-    private func press() {
+    private var keyName: String { key == .option ? "opt" : "cmd" }
+
+    private func finalizing(_ id: UUID) -> Bool {
+        if case .finalizing(_, let f) = session.state { f == id } else { false }
+    }
+
+    private func press(_ pressed: Key) {
         let id = UUID()
-        session.handle(.press(.command, id))
+        session.handle(.press(pressed, id))
         guard session.acceptsLive(for: id) else { return }
+        key = pressed
+        refinement = Refinement()
+        refineStartedAt = nil
         vocabulary = store.vocabulary()
         prompt = store.prompt(vocabulary)
         d = Dictation(id: id)
@@ -187,13 +200,19 @@ final class Controller {
         panel.hide()
     }
 
-    private func release() {
-        guard case .recording(_, let id) = session.state else { return }
+    private func release(_ released: Key) {
+        guard case .recording(let k, let id) = session.state, k == released else { return }
         session.handle(.release(heldSeconds: Date().timeIntervalSince(pressedAt)))
-        guard session.state == .finalizing(.command, id) else { return cancel(readyText) }
+        guard finalizing(id) else { return cancel(readyText) }
         recorder.stop()
         play("Pop")
         releasedAt = Date()
+        if key == .option {
+            refinement.release(at: releasedAt)
+            Timer.scheduledTimer(withTimeInterval: refineDeadlineSeconds, repeats: false) { _ in
+                MainActor.assumeIsolated { self.refineDeadline(id) }
+            }
+        }
         releaseClipboard = NSPasteboard.general.changeCount
         releaseFocus = focusedElement()
         if releaseFocus == nil { store.log("foco indisponível ao largar; só confere a app da frente") }
@@ -216,7 +235,7 @@ final class Controller {
 
     private func pump() {
         guard worker.ready, inFlight == nil, var dd = d else { return }
-        if session.state == .finalizing(.command, dd.id) {
+        if finalizing(dd.id) {
             guard dd.sealed else { return }
             if let w = waitStartedAt { esperaMs = ms(since: w) }
             waitStartedAt = nil
@@ -254,7 +273,7 @@ final class Controller {
     }
 
     private func isActiveFinal(_ f: InFlight) -> Bool {
-        f.isFinal && d?.id == f.dictation && session.state == .finalizing(.command, f.dictation)
+        f.isFinal && d?.id == f.dictation && finalizing(f.dictation)
     }
 
     private func received(_ msg: [String: Any]) {
@@ -276,6 +295,10 @@ final class Controller {
             dd.applyLive(reply(msg), origin: f.origin, length: f.length)
             d = dd
             showLive()
+            if key == .option, dd.mode == .cauda {
+                refinement.enqueue(dd.closedSentences(vocabulary: vocabulary))
+                qwenPump()
+            }
         }
         pump()
     }
@@ -291,7 +314,7 @@ final class Controller {
 
     private func workerExited() {
         guard let f = inFlight else {
-            if let id = d?.id, session.state == .finalizing(.command, id) { failFinal("o worker morreu antes do ready") }
+            if let id = d?.id, finalizing(id) { failFinal("o worker morreu antes do ready") }
             return
         }
         inFlight = nil
@@ -346,23 +369,73 @@ final class Controller {
     private func deliver(_ text: String) {
         guard let dd = d else { return }
         let finalMs = finalStartedAt.map { ms(since: $0) } ?? 0
-        d = nil
         guard !text.isEmpty else {
+            d = nil
             session.handle(.finalText(dd.id, empty: true))
             menu.setStatus("Sem fala")
             panel.show(.note("Sem fala"))
             return
         }
         session.handle(.finalText(dd.id, empty: false))
+        guard case .refining = session.state else { return toPaste(dd, text, finalMs: finalMs, entries: []) }
+        delivering = (dd.id, text)
+        refineStartedAt = Date()
+        refinement.final(dd.mode == .cauda ? sentences(text) : [text], now: Date())
+        menu.setStatus("A rever com o Qwen…")
+        panel.show(.refining(since: releasedAt, marked: markChanges(raw: text, out: text)))
+        refineStep()
+    }
+
+    private func refineStep() {
+        if refinement.isDone(now: Date()) { finishRefining() } else { qwenPump() }
+    }
+
+    private func refineDeadline(_ id: UUID) {
+        guard d?.id == id else { return }
+        refinement.expire(now: Date())
+        if case .refining(id) = session.state { finishRefining() }
+    }
+
+    private func qwenPump() {
+        guard let id = d?.id, let raw = refinement.next(now: Date()) else { return }
+        let timeout = refinement.timeout(now: Date())
+        let started = Date()
+        Task {
+            let out = await Ollama.refine(raw, timeout: timeout)
+            qwenReplied(id, raw, out, Date().timeIntervalSince(started))
+        }
+    }
+
+    private func qwenReplied(_ id: UUID, _ raw: String, _ out: String?, _ seconds: Double) {
+        guard d?.id == id else { return }
+        refinement.reply(raw, out: out, seconds: seconds, now: Date())
+        if case .refining = session.state { refineStep() } else { qwenPump() }
+    }
+
+    private func finishRefining() {
+        guard let dd = d, case .refining(let id) = session.state, id == dd.id else { return }
+        session.handle(.refined(id))
+        let out = refinement.output()
+        let marked = markChanges(raw: out.entries.map(\.raw).joined(separator: " "), out: out.text)
+        panel.show(.refining(since: releasedAt, marked: marked))
+        toPaste(dd, out.text, finalMs: finalStartedAt.map { ms(since: $0) } ?? 0, entries: out.entries, marked: marked)
+    }
+
+    private func toPaste(_ dd: Dictation, _ text: String, finalMs: Int, entries: [RefineEntry], marked: [MarkedWord] = []) {
+        d = nil
+        let qwenMs = refineStartedAt.map { "\(ms(since: $0))" } ?? ""
         let written = NSPasteboard.general.changeCount == releaseClipboard ? copyToClipboard(text) : -1
         let front = pressPID
         delivering = (dd.id, text)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            MainActor.assumeIsolated { self.paste(dd, text, front: front, written: written, finalMs: finalMs) }
+            MainActor.assumeIsolated {
+                self.paste(dd, text, front: front, written: written, finalMs: finalMs, qwenMs: qwenMs, entries: entries, marked: marked)
+            }
         }
     }
 
-    private func paste(_ dd: Dictation, _ text: String, front: pid_t?, written: Int, finalMs: Int) {
+    private func paste(_ dd: Dictation, _ text: String, front: pid_t?, written: Int, finalMs: Int, qwenMs: String,
+                       entries: [RefineEntry], marked: [MarkedWord]) {
         guard delivering?.id == dd.id else { return }
         delivering = nil
         var total = ""
@@ -371,24 +444,29 @@ final class Controller {
         let samePID = NSWorkspace.shared.frontmostApplication?.processIdentifier == front
         let outcome = pasteOutcome(autoType: StatusMenu.autoType, trusted: trusted, samePID: samePID, sameFocus: focusOK,
                                    clipboardIntact: NSPasteboard.general.changeCount == written)
-        switch outcome {
-        case .paste:
-            postCommandV()
-            total = "\(ms(since: releasedAt))"
-            session.handle(.pasteSent(dd.id))
-            menu.setStatus("Colado")
-            panel.show(.pasted(text))
-        case .copied:
-            session.handle(.copiedOnly(dd.id))
-            menu.setStatus("Copiado")
-            panel.show(.note("Copiado"))
-        case .clipboardChanged:
-            session.handle(.copiedOnly(dd.id))
-            menu.setStatus("Não colei: copiaste outra coisa (clica em Último para copiar)")
-            panel.show(.note("Não colei: copiaste outra coisa"))
-        }
-        menu.setLast(text)
         let dur = String(format: "%.1f", Double(dd.audio.count) / Double(sampleRate))
-        store.recordOrKeep(dd.id, text, at: Date(), timing: "\(dd.id),\(stamp(releasedAt)),cmd,\(dd.mode.rawValue),\(dur),\(esperaMs),\(finalMs),,\(total)")
+        let when = Date()
+        deliverThenRecord(paste: {
+            switch outcome {
+            case .paste:
+                postCommandV()
+                total = "\(ms(since: releasedAt))"
+                session.handle(.pasteSent(dd.id))
+                menu.setStatus("Colado")
+                panel.show(.pasted(text, marked: marked))
+            case .copied:
+                session.handle(.copiedOnly(dd.id))
+                menu.setStatus("Copiado")
+                panel.show(.note("Copiado"))
+            case .clipboardChanged:
+                session.handle(.copiedOnly(dd.id))
+                menu.setStatus("Não colei: copiaste outra coisa (clica em Último para copiar)")
+                panel.show(.note("Não colei: copiaste outra coisa"))
+            }
+            menu.setLast(text)
+        }, records: [
+            { [self] in store.recordOrKeep(dd.id, text, at: when, timing: "\(dd.id),\(stamp(releasedAt)),\(keyName),\(dd.mode.rawValue),\(dur),\(esperaMs),\(finalMs),\(qwenMs),\(total)") },
+            { [self] in if !entries.isEmpty { try store.append(refineLogText(entries, stamp: stamp(when), dictation: dd.id), to: store.refineLogURL) } },
+        ], failed: { store.log("registo falhou: \($0)") })
     }
 }

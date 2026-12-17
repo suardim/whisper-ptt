@@ -6,6 +6,7 @@ struct Store {
         .appendingPathComponent("Library/Application Support/whisper-ptt")
     var vocabularyURL: URL { dir.appendingPathComponent("vocabulary.txt") }
     var historyURL: URL { dir.appendingPathComponent("history.txt") }
+    var refineLogURL: URL { dir.appendingPathComponent("refine-log.txt") }
     var timingsURL: URL { dir.appendingPathComponent("timings.csv") }
     var logURL: URL { dir.appendingPathComponent("worker.log") }
     var failedDir: URL { dir.appendingPathComponent("falhados") }
@@ -14,7 +15,7 @@ struct Store {
     init() {
         try? Self.privateDirectory(dir)
         let kept = (try? FileManager.default.contentsOfDirectory(at: failedDir, includingPropertiesForKeys: nil)) ?? []
-        for url in [historyURL, timingsURL, logURL] + kept { chmod(url.path, 0o600) }
+        for url in [historyURL, timingsURL, refineLogURL, logURL] + kept { chmod(url.path, 0o600) }
         chmod(failedDir.path, 0o700)
     }
 

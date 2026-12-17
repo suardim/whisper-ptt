@@ -1,9 +1,11 @@
 import AppKit
+import PTTCore
 
 enum PanelState {
-    case recording(since: Date, white: String, grey: String)
+    case recording(since: Date, white: String, grey: String, qwen: Bool)
     case transcribing(white: String, grey: String)
-    case pasted(String)
+    case refining(since: Date, marked: [MarkedWord])
+    case pasted(String, marked: [MarkedWord] = [])
     case note(String, autoHide: Bool = true)
 
     var isLoading: Bool {
@@ -12,14 +14,20 @@ enum PanelState {
 
     var keepsScreen: Bool {
         switch self {
-        case .recording, .transcribing: true
+        case .recording, .transcribing, .refining: true
+        default: false
+        }
+    }
+    var animates: Bool {
+        switch self {
+        case .recording, .refining: true
         default: false
         }
     }
 
     var autoHides: Bool {
         switch self {
-        case .recording, .transcribing: false
+        case .recording, .transcribing, .refining: false
         case .pasted: true
         case .note(_, let auto): auto
         }
@@ -99,23 +107,30 @@ final class PanelView: NSVisualEffectView {
 
     func render(_ s: PanelState, now: Date = Date()) -> NSSize {
         var text = ("", "")
+        var marked: [MarkedWord] = []
         var color = NSColor.systemGray
         var right = ""
         switch s {
-        case .recording(let since, let w, let g):
+        case .recording(let since, let w, let g, let qwen):
             let t = Int(now.timeIntervalSince(since))
             title.stringValue = String(format: "A gravar · %d:%02d", t / 60, t % 60)
             color = .systemRed
-            right = "Whisper"
+            right = qwen ? "Whisper + Qwen" : "Whisper"
             text = (w, g)
         case .transcribing(let w, let g):
             title.stringValue = "A transcrever…"
             text = (w, g)
-        case .pasted(let t):
+        case .refining(let since, let m):
+            title.stringValue = "Qwen a rever…"
+            color = .systemOrange
+            right = String(format: "%.1f s", now.timeIntervalSince(since)).replacingOccurrences(of: ".", with: ",")
+            marked = m
+        case .pasted(let t, let m):
             title.stringValue = "Colado"
             color = .systemGreen
             right = "some em 5 s"
             text = (t, "")
+            marked = m
         case .note(let t, _):
             title.stringValue = t
         }
@@ -123,20 +138,26 @@ final class PanelView: NSVisualEffectView {
         trailing.stringValue = right
         trailing.isHidden = right.isEmpty
         spacer.isHidden = right.isEmpty
-        let hasBody = !(text.0.isEmpty && text.1.isEmpty)
+        let hasBody = !(text.0.isEmpty && text.1.isEmpty) || !marked.isEmpty
         scroll.isHidden = !hasBody
         let width: CGFloat
         if case .note = s { width = 0 } else { width = panelMaxWidth }
-        if hasBody { layoutBody(text, width: panelMaxWidth - 2 * inset) }
+        if hasBody { layoutBody(text, marked: marked, width: panelMaxWidth - 2 * inset) }
         let fit = fittingSize
         return NSSize(width: width == 0 ? min(panelMaxWidth, max(fit.width, 140)) : width, height: fit.height)
     }
 
-    private func layoutBody(_ t: (String, String), width: CGFloat) {
+    private func layoutBody(_ t: (String, String), marked: [MarkedWord], width: CGFloat) {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing
         let attrs: [NSAttributedString.Key: Any] = [.font: bodyFont, .paragraphStyle: style]
-        let out = NSMutableAttributedString(string: t.0, attributes: attrs.merging([.foregroundColor: NSColor.labelColor]) { $1 })
+        let plain = attrs.merging([.foregroundColor: NSColor.labelColor]) { $1 }
+        let changed = plain.merging([.backgroundColor: NSColor.systemOrange.withAlphaComponent(0.22)]) { $1 }
+        let out = NSMutableAttributedString(string: t.0, attributes: plain)
+        for (i, m) in marked.enumerated() {
+            if i > 0 { out.append(NSAttributedString(string: " ", attributes: plain)) }
+            out.append(NSAttributedString(string: m.word, attributes: m.changed ? changed : plain))
+        }
         if !t.1.isEmpty {
             out.append(NSAttributedString(string: (t.0.isEmpty ? "" : " ") + t.1,
                                           attributes: attrs.merging([.foregroundColor: NSColor.labelColor.withAlphaComponent(0.7)]) { $1 }))
