@@ -10,3 +10,9 @@ public func focusUnchanged<T>(released: T?, now: T?, equal: (T, T) -> Bool) -> B
     guard let now else { return false }
     return equal(released, now)
 }
+
+public let noReplaceApps: Set<String> = ["com.apple.Terminal", "com.microsoft.VSCode", "com.stablyai.orca"]
+
+public func replaceAllowed(autoType: Bool, untouched: Bool, samePID: Bool, bundleID: String?, differs: Bool) -> Bool {
+    autoType && untouched && samePID && differs && !noReplaceApps.contains(bundleID ?? "")
+}

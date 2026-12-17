@@ -15,6 +15,16 @@ private struct Unsaved {
     let file: URL?
 }
 
+private struct Pasted {
+    var text: String
+    var marked: [MarkedWord]
+    var notice: Notice?
+    var inApp: String
+    let pid: pid_t?
+    let bundleID: String?
+    var untouched = true
+}
+
 private let readyText = "Pronto — mantém ⌘ direito (Whisper) ou ⌥ direito (Whisper + Qwen)"
 
 @MainActor
@@ -48,7 +58,7 @@ final class Controller {
     private var workerError = ""
     private var unsaved: [UUID: Unsaved] = [:]
     private var missing: [Permission]?
-    private var pasted: (text: String, marked: [MarkedWord], notice: Notice?)?
+    private var pasted: Pasted?
     private var learned: Learned?
 
     init(script: String?) {
@@ -60,7 +70,7 @@ final class Controller {
         recorder.onSamples = { [unowned self] in samples($0, $1) }
         tap.onPress = { [unowned self] in press($0) }
         tap.onRelease = { [unowned self] in release($0) }
-        tap.onOther = { [unowned self] in other() }
+        tap.onOther = { [unowned self] in other($0) }
         tap.onEscape = { [unowned self] in escape() }
         tap.isLocked = { [unowned self] in session.locked }
         tap.overPanel = { [unowned self] in panel.contains(NSEvent.mouseLocation) }
@@ -72,6 +82,7 @@ final class Controller {
         panel.onCommit = { [unowned self] in commitEdit($0, $1, $2) }
         panel.onCancel = { [unowned self] in cancelEdit() }
         panel.onUndo = { [unowned self] in undoLearn() }
+        panel.onReplace = { [unowned self] in replace() }
     }
 
     func start() {
@@ -220,7 +231,16 @@ final class Controller {
         cancel(readyText)
     }
 
-    private func other() {
+    private func other(_ type: CGEventType) {
+        let touches = switch session.state {
+        case .pasted: type != .flagsChanged
+        case .editing: type != .keyDown && type != .flagsChanged
+        default: false
+        }
+        if touches, pasted?.untouched == true {
+            pasted?.untouched = false
+            if case .pasted = session.state { showPasted(restart: false) }
+        }
         guard case .recording = session.state, !session.locked else { return }
         session.handle(.otherInput)
         cancel(readyText)
@@ -472,8 +492,25 @@ final class Controller {
         toPaste(dd, out.text, entries: out.entries, marked: marked)
     }
 
-    private func showPasted() {
-        if let p = pasted { panel.show(.pasted(p.text, marked: p.marked, notice: p.notice)) }
+    private func canReplace(_ p: Pasted) -> Bool {
+        replaceAllowed(autoType: StatusMenu.autoType, untouched: p.untouched,
+                       samePID: NSWorkspace.shared.frontmostApplication?.processIdentifier == p.pid,
+                       bundleID: p.bundleID, differs: p.text != p.inApp)
+    }
+    private func showPasted(restart: Bool = true) {
+        guard let p = pasted else { return }
+        let s = PanelState.pasted(p.text, marked: p.marked, notice: p.notice, canReplace: canReplace(p))
+        if restart { panel.show(s) } else { panel.redraw(s) }
+    }
+    private func replace() {
+        guard case .pasted = session.state, let p = pasted, let pid = p.pid, AXIsProcessTrusted(), canReplace(p) else { return showPasted(restart: false) }
+        pasted?.inApp = p.text
+        copyToClipboard(p.text)
+        postCommand(6, to: pid)
+        postCommand(9, to: pid)
+        menu.setLast(p.text)
+        menu.setStatus("Substituído")
+        showPasted()
     }
     private func beginEdit(_ shown: String, _ range: NSRange) {
         guard case .pasted(let id) = session.state else { return }
@@ -554,7 +591,8 @@ final class Controller {
                 total = "\(ms(since: releasedAt))"
                 session.handle(.pasteSent(dd.id))
                 menu.setStatus("Colado")
-                pasted = (text, marked, nil)
+                pasted = Pasted(text: text, marked: marked, inApp: text, pid: front,
+                                bundleID: front.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier })
                 learned = nil
                 showPasted()
             case .copied:

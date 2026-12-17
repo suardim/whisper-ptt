@@ -727,3 +727,23 @@ private func lockedSession(_ key: Key = .command) -> (Session, UUID) {
     s.handle(.escape)
     #expect(s.state == .recording(.command, id))
 }
+
+private func replace(autoType: Bool = true, untouched: Bool = true, samePID: Bool = true,
+                     bundleID: String? = "com.apple.Notes", differs: Bool = true) -> Bool {
+    replaceAllowed(autoType: autoType, untouched: untouched, samePID: samePID, bundleID: bundleID, differs: differs)
+}
+
+@Test func replaceNeedsEveryCondition() {
+    #expect(replace())
+    #expect(replace(bundleID: nil))
+    #expect(!replace(autoType: false))
+    #expect(!replace(untouched: false))
+    #expect(!replace(samePID: false))
+    #expect(!replace(differs: false))
+}
+
+@Test func replaceHiddenInTerminalsAndOrca() {
+    for id in ["com.apple.Terminal", "com.microsoft.VSCode", "com.stablyai.orca"] {
+        #expect(!replace(bundleID: id))
+    }
+}

@@ -8,7 +8,7 @@ let ownEventMarker: Int64 = 0x5750_5454
 final class KeyTap {
     var onPress: (Key) -> Void = { _ in }
     var onRelease: (Key) -> Void = { _ in }
-    var onOther: () -> Void = {}
+    var onOther: (CGEventType) -> Void = { _ in }
     var onEscape: () -> Void = {}
     var isLocked: () -> Bool = { false }
     var overPanel: () -> Bool = { false }
@@ -20,7 +20,8 @@ final class KeyTap {
     func install() {
         guard tap == nil else { return }
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
-            | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue)
         let callback: CGEventTapCallBack = { _, type, event, info in
             let me = Unmanaged<KeyTap>.fromOpaque(info!).takeUnretainedValue()
             MainActor.assumeIsolated { me.handle(type, event) }
@@ -46,13 +47,13 @@ final class KeyTap {
             return
         }
         if event.getIntegerValueField(.eventSourceUserData) == ownEventMarker { return }
-        if type == .leftMouseDown, overPanel() { return }
+        if type != .keyDown, type != .flagsChanged, overPanel() { return }
         if type == .keyDown, isLocked(), event.getIntegerValueField(.keyboardEventKeycode) == 53 {
             onEscape()
             return
         }
         guard type == .flagsChanged, let key = Key(keycode: event.getIntegerValueField(.keyboardEventKeycode)) else {
-            onOther()
+            onOther(type)
             return
         }
         let flags = event.flags.rawValue
@@ -64,7 +65,7 @@ final class KeyTap {
         } else if dictationKeyAllowed(key, flags: flags) {
             onPress(key)
         } else {
-            onOther()
+            onOther(type)
         }
     }
 }

@@ -16,6 +16,7 @@ final class Panel {
     var onUndo: () -> Void = {}
     var onLock: () -> Void = {}
     var onStop: () -> Void = {}
+    var onReplace: () -> Void = {}
     private(set) var state: PanelState?
     private let window: FloatingPanel
     private let view = PanelView(frame: .zero)
@@ -40,6 +41,7 @@ final class Panel {
         view.onUndo = { [unowned self] in onUndo() }
         view.onLock = { [unowned self] in onLock() }
         view.onStop = { [unowned self] in onStop() }
+        view.onReplace = { [unowned self] in onReplace() }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [unowned self] _ in
             MainActor.assumeIsolated { if case .editing = state { onCancel() } }
         }
@@ -72,6 +74,12 @@ final class Panel {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
             MainActor.assumeIsolated { self.tick() }
         }
+    }
+
+    func redraw(_ s: PanelState) {
+        guard state != nil else { return }
+        state = s
+        draw()
     }
 
     func hide() {

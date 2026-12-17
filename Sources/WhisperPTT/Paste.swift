@@ -1,14 +1,16 @@
 import AppKit
 
-func postCommandV() {
+func postCommand(_ key: CGKeyCode, to pid: pid_t? = nil) {
     let src = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
-        guard let e = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down) else { continue }
+        guard let e = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: down) else { continue }
         e.flags = .maskCommand
         e.setIntegerValueField(.eventSourceUserData, value: ownEventMarker)
-        e.post(tap: .cghidEventTap)
+        if let pid { e.postToPid(pid) } else { e.post(tap: .cghidEventTap) }
     }
 }
+
+func postCommandV() { postCommand(9) }
 
 @discardableResult
 func copyToClipboard(_ text: String) -> Int {
