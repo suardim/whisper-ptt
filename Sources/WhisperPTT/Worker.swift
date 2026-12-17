@@ -73,6 +73,7 @@ final class Worker {
             try input.write(contentsOf: data)
         } catch {
             log("escrita no worker falhou: \(error)")
+            ready = false
             kill()
             return false
         }

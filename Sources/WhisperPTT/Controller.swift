@@ -127,8 +127,6 @@ final class Controller {
 
     private func release() {
         guard case .recording(_, let id) = session.state else { return }
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        if front != pressPID { return other() }
         session.handle(.release(heldSeconds: Date().timeIntervalSince(pressedAt)))
         guard session.state == .finalizing(.command, id) else { return cancel(readyText) }
         recorder.stop()
@@ -219,7 +217,10 @@ final class Controller {
     }
 
     private func workerExited() {
-        guard let f = inFlight else { return }
+        guard let f = inFlight else {
+            if let id = d?.id, session.state == .finalizing(.command, id) { failFinal("o worker morreu antes do ready") }
+            return
+        }
         inFlight = nil
         if isActiveFinal(f) { finalFile = f.file; failFinal("o worker morreu ou passou o prazo") } else { delete(f.file) }
     }
