@@ -310,3 +310,22 @@ private func samples(_ seconds: Double) -> [Float] { Array(repeating: 0.1, count
     #expect(d.audio.count == Int(1.5 * Double(sampleRate)))
     #expect(d.finalSlice.samples.count == d.audio.count)
 }
+
+private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool = true,
+                     sameFocus: Bool = true, clipboardIntact: Bool = true) -> PasteOutcome {
+    pasteOutcome(autoType: autoType, trusted: trusted, samePID: samePID, sameFocus: sameFocus, clipboardIntact: clipboardIntact)
+}
+
+@Test func pasteOutcomeNeedsEveryConditionToPaste() {
+    #expect(outcome() == .paste)
+    #expect(outcome(autoType: false) == .copied)
+    #expect(outcome(trusted: false) == .copied)
+    #expect(outcome(samePID: false) == .copied)
+    #expect(outcome(sameFocus: false) == .copied)
+}
+
+@Test func changedClipboardNeverPastesNorClaimsCopied() {
+    #expect(outcome(clipboardIntact: false) == .clipboardChanged)
+    #expect(outcome(autoType: false, clipboardIntact: false) == .clipboardChanged)
+    #expect(outcome(samePID: false, sameFocus: false, clipboardIntact: false) == .clipboardChanged)
+}

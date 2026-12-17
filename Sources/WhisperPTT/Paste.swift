@@ -10,9 +10,27 @@ func postCommandV() {
     }
 }
 
-func copyToClipboard(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+@discardableResult
+func copyToClipboard(_ text: String) -> Int {
+    let board = NSPasteboard.general
+    board.clearContents()
+    board.setString(text, forType: .string)
+    return board.changeCount
+}
+
+func focusedElement() -> AXUIElement? {
+    let system = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(system, 0.25)
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+          let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+
+func sameFocus(_ released: AXUIElement?, _ now: AXUIElement?) -> Bool {
+    guard let released else { return true }
+    guard let now else { return false }
+    return CFEqual(released, now)
 }
 
 func play(_ name: String) {

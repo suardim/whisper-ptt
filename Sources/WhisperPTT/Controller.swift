@@ -28,6 +28,7 @@ final class Controller {
     private var nextReq = 0
     private var pressedAt = Date()
     private var pressPID: pid_t?
+    private var releaseFocus: AXUIElement?
     private var releasedAt = Date()
     private var waitStartedAt: Date?
     private var esperaMs = 0
@@ -132,6 +133,8 @@ final class Controller {
         recorder.stop()
         play("Pop")
         releasedAt = Date()
+        releaseFocus = focusedElement()
+        if releaseFocus == nil { store.log("foco indisponível ao largar; só confere a app da frente") }
         if inFlight != nil { waitStartedAt = releasedAt }
         menu.setStatus("A transcrever…")
         DispatchQueue.main.async { MainActor.assumeIsolated { self.sealCapture(id) } }
@@ -278,23 +281,32 @@ final class Controller {
             return
         }
         session.handle(.finalText(dd.id, empty: false))
-        copyToClipboard(text)
+        let written = copyToClipboard(text)
         let front = pressPID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            MainActor.assumeIsolated { self.paste(dd, text, front: front, finalMs: finalMs) }
+            MainActor.assumeIsolated { self.paste(dd, text, front: front, written: written, finalMs: finalMs) }
         }
     }
 
-    private func paste(_ dd: Dictation, _ text: String, front: pid_t?, finalMs: Int) {
+    private func paste(_ dd: Dictation, _ text: String, front: pid_t?, written: Int, finalMs: Int) {
         var total = ""
-        if StatusMenu.autoType, AXIsProcessTrusted(), NSWorkspace.shared.frontmostApplication?.processIdentifier == front {
+        let trusted = AXIsProcessTrusted()
+        let samePID = NSWorkspace.shared.frontmostApplication?.processIdentifier == front
+        let focusOK = sameFocus(releaseFocus, trusted ? focusedElement() : nil)
+        let outcome = pasteOutcome(autoType: StatusMenu.autoType, trusted: trusted, samePID: samePID, sameFocus: focusOK,
+                                   clipboardIntact: NSPasteboard.general.changeCount == written)
+        switch outcome {
+        case .paste:
             postCommandV()
             total = "\(ms(since: releasedAt))"
             session.handle(.pasteSent(dd.id))
             menu.setStatus("Colado")
-        } else {
+        case .copied:
             session.handle(.copiedOnly(dd.id))
             menu.setStatus("Copiado")
+        case .clipboardChanged:
+            session.handle(.copiedOnly(dd.id))
+            menu.setStatus("Não colei: copiaste outra coisa")
         }
         session.handle(.dismiss)
         menu.setLast(text)
