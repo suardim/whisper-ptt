@@ -72,6 +72,9 @@ final class Controller {
     func stop() {
         recorder.stop()
         worker.stop()
+        if let dd = d, session.activeDictation == dd.id, !dd.audio.isEmpty {
+            _ = saveOnExit(dd.id, dd.audio)
+        }
         for (id, u) in unsaved {
             guard saveOnExit(id, u.audio) else { continue }
             if let file = u.file { delete(file) }

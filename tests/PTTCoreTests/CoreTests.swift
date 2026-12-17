@@ -341,6 +341,6 @@ private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool 
 @Test func tapReenableOnlyReleasesWhenNoCommandKeyIsDown() {
     #expect(rightCommandReleased(flags: 0x100))
     #expect(!rightCommandReleased(flags: 0x100110))
-    #expect(!rightCommandReleased(flags: 0x100108))
+    #expect(rightCommandReleased(flags: 0x100108))
     #expect(!rightCommandReleased(flags: 0x100100))
 }

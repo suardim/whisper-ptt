@@ -41,8 +41,10 @@ final class Worker {
         let gen = generation
         let p = Process()
         p.executableURL = URL(fileURLWithPath: pythonPath)
-        p.arguments = [script]
-        p.environment = ProcessInfo.processInfo.environment.merging(["HF_HUB_OFFLINE": "1"]) { $1 }
+        p.arguments = ["-I", script]
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("PYTHON") }
+        env["HF_HUB_OFFLINE"] = "1"
+        p.environment = env
         let inPipe = Pipe(), outPipe = Pipe()
         p.standardInput = inPipe
         p.standardOutput = outPipe
