@@ -75,7 +75,7 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
 @Test func undoRestoresBytes() {
     for original in [manual, "sem newline final", "", "# só comentário\n",
                      manual + "# -- Aprendido --\nOrca\nvelho => Velha\nantigo => Novo\n",
-                     manual + "# -- Aprendido --\n"] {
+                     manual + "# -- Aprendido --\n", manual + "# -- Aprendido --\nOrca", manual + "# -- Aprendido --"] {
         for (word, rep) in [("Versel", "Vercel"), ("velho", "Outra"), ("Velha", "velho"), ("antigo", "Novo"), ("Orca", "Orcas")] {
             var v = Vocabulary(parsing: original)
             guard let l = v.learn(word, rep) else { continue }

@@ -29,6 +29,7 @@ public struct Vocabulary {
     public private(set) var manual: String
     public private(set) var learned: [String]
     private var hasMarker: Bool
+    private var trailingNewline = true
     private var manualEntries: [Entry] { manual.split(whereSeparator: \.isNewline).compactMap(entry) }
     private var learnedEntries: [Entry] { learned.compactMap(entry) }
     public var terms: [String] { manualEntries.compactMap(\.term) }
@@ -46,13 +47,14 @@ public struct Vocabulary {
         let tail = Array(lines[(at + 1)...])
         lines.removeSubrange(at...)
         manual = lines.map { $0 + "\n" }.joined()
-        learned = tail.last == "" ? Array(tail.dropLast()) : tail
+        trailingNewline = tail.last == ""
+        learned = trailingNewline ? Array(tail.dropLast()) : tail
         hasMarker = true
     }
     public var text: String {
         guard hasMarker || !learned.isEmpty else { return manual }
         let head = manual.isEmpty || manual.hasSuffix("\n") ? manual : manual + "\n"
-        return head + learnedMarker + "\n" + learned.map { $0 + "\n" }.joined()
+        return head + learnedMarker + learned.map { "\n" + $0 }.joined() + (trailingNewline ? "\n" : "")
     }
     public mutating func learn(_ clicked: String, _ typed: String) -> Learned? {
         let word = clicked.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))

@@ -45,6 +45,9 @@ private let maxLines: CGFloat = 6
 @MainActor private let bodyFont = NSFont.systemFont(ofSize: 13)
 private let lineSpacing: CGFloat = 2.5
 
+private final class FirstClickButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
 private final class WordTextView: NSTextView {
     var onClick: ((Int) -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -64,7 +67,7 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
     private var editOriginal = ""
     private let editAttrs: [NSAttributedString.Key: Any] = [.backgroundColor: NSColor.controlAccentColor, .foregroundColor: NSColor.white]
     private let noticeLabel = label(size: 12, color: .secondaryLabelColor)
-    private let undoButton = NSButton(title: "Desfazer", target: nil, action: nil)
+    private let undoButton = FirstClickButton(title: "Desfazer", target: nil, action: nil)
     private let noticeRow = NSStackView()
     private let dot = NSView()
     private let title = label(size: 11, color: .secondaryLabelColor)

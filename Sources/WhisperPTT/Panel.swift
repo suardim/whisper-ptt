@@ -14,7 +14,6 @@ final class Panel {
     var onCommit: (String, String) -> Void = { _, _ in }
     var onCancel: () -> Void = {}
     var onUndo: () -> Void = {}
-    private var returnPID: pid_t?
     private(set) var state: PanelState?
     private let window: FloatingPanel
     private let view = PanelView(frame: .zero)
@@ -42,7 +41,6 @@ final class Panel {
         }
     }
     func beginEdit(_ text: String, _ range: NSRange) {
-        returnPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         show(.editing(text, range))
         window.allowsKey = true
         window.makeKey()
@@ -52,10 +50,6 @@ final class Panel {
         window.allowsKey = false
         window.orderOut(nil)
         window.orderFrontRegardless()
-        if let pid = returnPID, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
-            NSRunningApplication(processIdentifier: pid)?.activate()
-        }
-        returnPID = nil
     }
 
     func show(_ s: PanelState) {
