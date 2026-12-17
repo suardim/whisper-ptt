@@ -34,9 +34,18 @@ final class KeyTap {
         CGEvent.tapEnable(tap: port, enable: true)
     }
 
+    private func rightCommandReleased() -> Bool {
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        return flags.rawValue & rightCommandBit == 0 && !flags.contains(.maskCommand)
+    }
+
     private func handle(_ type: CGEventType, _ event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if down, rightCommandReleased() {
+                down = false
+                onRelease()
+            }
             return
         }
         if event.getIntegerValueField(.eventSourceUserData) == ownEventMarker { return }
