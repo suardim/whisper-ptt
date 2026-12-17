@@ -55,7 +55,7 @@ final class Panel {
 
     private func tick() {
         guard let s = state else { return }
-        if case .recording = s { draw() }
+        if s.animates { draw() }
         guard s.autoHides, hold.expired(now: Date(), hovering: window.frame.contains(NSEvent.mouseLocation)) else { return }
         hide()
         onExpire()

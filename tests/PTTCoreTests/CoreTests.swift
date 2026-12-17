@@ -129,6 +129,15 @@ private func seg(_ t: String, _ s: Double) -> Segment { Segment(text: t, end: In
     #expect(s.state == .recording(.option, b))
     s.handle(.release(heldSeconds: 1))
     s.handle(.finalText(b, empty: false))
+    #expect(s.state == .refining(b))
+    s.handle(.press(.command, UUID()))
+    s.handle(.otherInput)
+    s.handle(.copiedOnly(b))
+    #expect(s.state == .refining(b))
+    s.handle(.refined(UUID()))
+    #expect(s.state == .refining(b))
+    s.handle(.refined(b))
+    #expect(s.state == .pasting(b))
     s.handle(.copiedOnly(b))
     #expect(s.state == .copied(b))
     s.handle(.dismiss)
@@ -347,10 +356,13 @@ private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool 
 }
 
 @Test func tapReenableOnlyReleasesWhenNoCommandKeyIsDown() {
-    #expect(rightCommandReleased(flags: 0x100))
-    #expect(!rightCommandReleased(flags: 0x100110))
-    #expect(rightCommandReleased(flags: 0x100108))
-    #expect(!rightCommandReleased(flags: 0x100100))
+    #expect(keyReleased(.command, flags: 0x100))
+    #expect(!keyReleased(.command, flags: 0x100110))
+    #expect(keyReleased(.command, flags: 0x100108))
+    #expect(!keyReleased(.command, flags: 0x100100))
+    #expect(keyReleased(.option, flags: 0x80000 | 0x20))
+    #expect(!keyReleased(.option, flags: 0x80000 | 0x40))
+    #expect(keyReleased(.option, flags: 0))
 }
 
 @Test func displaySplitsStableFromGrey() {
@@ -390,4 +402,238 @@ private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool 
     let justLeft = held.expired(now: at(60.5), hovering: false)
     let later = held.expired(now: at(61), hovering: false)
     #expect(!atFive && !late && !justLeft && later)
+}
+
+@Test func dictationKeysNeedTheirOwnKeyAlone() {
+    #expect(dictationKeyAllowed(.option, flags: rightOptionBit | anyOptionMask))
+    #expect(!dictationKeyAllowed(.option, flags: rightOptionBit | anyOptionMask | 0x20000 | 0x04))
+    #expect(!dictationKeyAllowed(.option, flags: rightOptionBit | leftOptionBit | anyOptionMask))
+    #expect(!dictationKeyAllowed(.option, flags: rightOptionBit | anyOptionMask | anyCommandMask | rightCommandBit))
+    #expect(dictationKeyAllowed(.command, flags: rightCommandBit | anyCommandMask))
+    #expect(!dictationKeyAllowed(.command, flags: rightCommandBit | anyCommandMask | anyOptionMask | rightOptionBit))
+    #expect(Key(keycode: 54) == .command)
+    #expect(Key(keycode: 61) == .option)
+    #expect(Key(keycode: 56) == nil)
+}
+@Test func optionPlusLetterOrShiftChordCancelsAndPastesNothing() {
+    var s = Session()
+    s.handle(.workerReady)
+    let a = UUID()
+    s.handle(.press(.option, a))
+    s.handle(.otherInput)
+    s.handle(.release(heldSeconds: 2))
+    s.handle(.finalText(a, empty: false))
+    #expect(s.state == .idle)
+    #expect(s.activeDictation == nil)
+}
+private var noVocabulary: Vocabulary { Vocabulary(parsing: "") }
+@Test func refineGuardRejectsDroppedOrSwappedNegations() {
+    let raw = "Eu não autorizo a transferência"
+    #expect(refineGuard(raw: raw, out: "Eu autorizo a transferência").accepted == false)
+    #expect(refineGuard(raw: raw, out: "Eu autorizo a transferência").text == raw)
+    #expect(similarity(raw, "Eu autorizo a transferência") >= 0.8)
+    #expect(!refineGuard(raw: raw, out: "Eu nunca autorizo a transferência").accepted)
+    #expect(!refineGuard(raw: "Eu nunca disse que não autorizo", out: "Eu nunca disse que nunca autorizo").accepted)
+    #expect(!refineGuard(raw: "Ele nunca disse nada", out: "Ele nunca disse").accepted)
+    #expect(!refineGuard(raw: "Ninguém sabe isso de certeza", out: "Sabe isso de certeza").accepted)
+    #expect(!refineGuard(raw: "Isso is not what I asked for", out: "Isso is what I asked for").accepted)
+    #expect(!refineGuard(raw: "Eu autorizo a transferência", out: "Eu não autorizo a transferência").accepted)
+}
+@Test func refineGuardKeepsAccentFoldedNegationsAndAcceptsCleanups() {
+    #expect(refineGuard(raw: "eu nao autorizo a transferência", out: "Eu não autorizo a transferência.").accepted)
+    let ok = refineGuard(raw: "então hã eu queria marcar a reunião", out: " Então, eu queria marcar a reunião.\n")
+    #expect(ok.accepted && ok.text == "Então, eu queria marcar a reunião.")
+}
+@Test func refineGuardRejectsEmptyTranslationAndLowSimilarity() {
+    #expect(!refineGuard(raw: "preciso de um plano", out: "").accepted)
+    #expect(!refineGuard(raw: "preciso de um plano", out: "I need a plan").accepted)
+    #expect(refineGuard(raw: "Preciso de um plano!", out: "preciso de um plano").accepted)
+    #expect(similarity("", "") == 1)
+}
+@Test func sentencesSplitOnTerminatorsAndKeepOpenTail() {
+    #expect(sentences("Um. Dois três? Quatro! cinco seis") == ["Um.", "Dois três?", "Quatro!", "cinco seis"])
+    #expect(sentences("v3.5 é bom. ok") == ["v3.5 é bom.", "ok"])
+    #expect(sentences("  ") == [])
+}
+@Test func markChangesFlagsOnlyWhatTheQwenChanged() {
+    let m = markChanges(raw: "o ícone às vezes desaparece", out: "O ícone, às vezes, desaparece")
+    #expect(m.filter(\.changed).map(\.word) == ["O", "ícone,", "vezes,"])
+    #expect(markChanges(raw: "igual", out: "igual").allSatisfy { !$0.changed })
+}
+private func committedDictation(_ segments: [(String, Double)]) -> Dictation {
+    var d = Dictation(id: UUID())
+    d.append(samples(10))
+    for _ in 0..<2 {
+        let s = d.liveSlice()
+        d.applyLive(reply(segments.map(\.0).joined(separator: " "), segments), origin: s.origin, length: s.samples.count)
+    }
+    return d
+}
+@Test func closedSentencesKeepHallucinationsAndSkipOpenSentence() {
+    let d = committedDictation([("Teste.", 2), ("Thanks for watching.", 4), ("Frase aberta sem fim", 6), ("x", 8)])
+    #expect(d.committed == ["Teste.", "Thanks for watching.", "Frase aberta sem fim"])
+    #expect(d.closedSentences(vocabulary: noVocabulary) == ["Teste.", "Thanks for watching."])
+}
+private let t0 = Date(timeIntervalSince1970: 1_000)
+private func answer(_ r: inout Refinement, _ out: (String) -> String?, at: Date) -> String? {
+    guard let sent = r.next(now: at) else { return nil }
+    r.reply(sent, out: out(sent), seconds: 0.3, now: at)
+    return sent
+}
+@Test func refinementJoinsPiecesInOrderWhateverTheReplyOrder() {
+    var r = Refinement()
+    r.enqueue(["Segunda.", "Primeira."])
+    #expect(answer(&r, { "<" + $0 + ">" }, at: t0) == "Segunda.")
+    #expect(answer(&r, { "<" + $0 + ">" }, at: t0) == "Primeira.")
+    r.release(at: t0.addingTimeInterval(1))
+    r.final(["Primeira.", "Segunda.", "Terceira."], now: t0.addingTimeInterval(1.1))
+    #expect(answer(&r, { "<" + $0 + ">" }, at: t0.addingTimeInterval(1.2)) == "Terceira.")
+    #expect(r.isDone(now: t0.addingTimeInterval(1.3)))
+    let o = r.output()
+    #expect(o.text == "<Primeira.> <Segunda.> <Terceira.>")
+    #expect(o.entries.map(\.reason) == [.qwen, .qwen, .qwen])
+}
+@Test func refinementReusesLiveCacheAndOnlySendsTheRest() {
+    var r = Refinement()
+    r.enqueue(["Teste um.", "Teste dois."])
+    #expect(answer(&r, { $0.replacingOccurrences(of: "Teste", with: "Teste,") }, at: t0) == "Teste um.")
+    r.release(at: t0.addingTimeInterval(5))
+    r.final(["Teste um.", "Teste dois.", "Resto final."], now: t0.addingTimeInterval(5.4))
+    var sent: [String] = []
+    while let s = r.next(now: t0.addingTimeInterval(5.5)) {
+        sent.append(s)
+        r.reply(s, out: s, seconds: 0.2, now: t0.addingTimeInterval(5.5))
+    }
+    #expect(sent == ["Teste dois.", "Resto final."])
+    #expect(r.output().text == "Teste, um. Teste dois. Resto final.")
+}
+@Test func finalTailDroppedByCleaningNeverComesBackFromAnOldRevision() {
+    let vocabulary = noVocabulary
+    var d = committedDictation([("Teste.", 2), ("Thanks for watching.", 4), ("x", 8)])
+    var r = Refinement()
+    r.enqueue(d.closedSentences(vocabulary: vocabulary))
+    while answer(&r, { $0 }, at: t0) != nil {}
+    r.release(at: t0.addingTimeInterval(10))
+    let text = d.finish(reply("", []), length: d.finalSlice.samples.count, vocabulary: vocabulary)
+    #expect(text == "Teste.")
+    r.final(sentences(text!), now: t0.addingTimeInterval(10.5))
+    #expect(r.output().text == "Teste.")
+}
+@Test func tailHallucinationIsCutWithQwenEchoOrPastDeadline() {
+    for pastDeadline in [false, true] {
+        var d = committedDictation([("Teste.", 2), ("x", 8)])
+        var r = Refinement()
+        r.enqueue(d.closedSentences(vocabulary: noVocabulary))
+        if !pastDeadline { _ = answer(&r, { $0 }, at: t0) }
+        r.release(at: t0.addingTimeInterval(10))
+        let text = d.finish(reply("Thanks for watching.", []), length: d.finalSlice.samples.count, vocabulary: noVocabulary)
+        #expect(text == "Teste.")
+        r.final(sentences(text!), now: t0.addingTimeInterval(pastDeadline ? 12 : 10.5))
+        while answer(&r, { $0 }, at: t0.addingTimeInterval(pastDeadline ? 12 : 10.5)) != nil {}
+        #expect(r.output().text == "Teste.")
+        #expect(r.output().entries.first?.reason == (pastDeadline ? .prazo : .qwen))
+    }
+}
+@Test func tailArrivingAfterDeadlineSendsNothingButKeepsCachedRevisions() {
+    var r = Refinement()
+    r.enqueue(["Cache um."])
+    _ = answer(&r, { _ in "Cache, um." }, at: t0)
+    r.release(at: t0.addingTimeInterval(4))
+    r.final(["Cache um.", "Cauda."], now: t0.addingTimeInterval(4 + refineDeadlineSeconds + 0.01))
+    #expect(r.next(now: t0.addingTimeInterval(6)) == nil)
+    #expect(r.isDone(now: t0.addingTimeInterval(6)))
+    let o = r.output()
+    #expect(o.text == "Cache, um. Cauda.")
+    #expect(o.entries.map(\.reason) == [.qwen, .prazo])
+}
+@Test func replyBetweenDeadlineAndPasteIsIgnored() {
+    var r = Refinement()
+    r.release(at: t0)
+    r.final(["Lenta."], now: t0)
+    let sent = r.next(now: t0.addingTimeInterval(0.1))
+    #expect(sent == "Lenta.")
+    #expect(!r.isDone(now: t0.addingTimeInterval(1.0)))
+    #expect(r.isDone(now: t0.addingTimeInterval(1.5)))
+    let atPaste = r.output()
+    r.reply("Lenta.", out: "Lenta revista.", seconds: 1.7, now: t0.addingTimeInterval(1.7))
+    #expect(r.output().text == atPaste.text && atPaste.text == "Lenta.")
+    #expect(r.output().entries.map(\.reason) == [.prazo])
+    #expect(r.next(now: t0.addingTimeInterval(1.8)) == nil)
+}
+@Test func qwenErrorAndGuardFallBackToRaw() {
+    var r = Refinement()
+    r.release(at: t0)
+    r.final(["Eu não autorizo isso.", "Segunda frase."], now: t0)
+    _ = answer(&r, { _ in "Eu autorizo isso." }, at: t0.addingTimeInterval(0.1))
+    _ = answer(&r, { _ in nil }, at: t0.addingTimeInterval(0.2))
+    let o = r.output()
+    #expect(o.text == "Eu não autorizo isso. Segunda frase.")
+    #expect(o.entries.map(\.reason) == [.fallback, .fallback])
+}
+@Test func integralReviewsTheWholeTextAsOnePiece() {
+    var r = Refinement()
+    r.release(at: t0)
+    r.final(["Frase um. Frase dois."], now: t0)
+    #expect(answer(&r, { _ in "Frase um, frase dois." }, at: t0.addingTimeInterval(0.2)) == "Frase um. Frase dois.")
+    #expect(r.output().text == "Frase um, frase dois.")
+}
+@Test func refineLogCarriesDictationAndReason() {
+    let id = UUID()
+    let e = [RefineEntry(raw: "a b", out: "A b.", reason: .qwen, seconds: 0.456, similarity: 1),
+             RefineEntry(raw: "c", out: "c", reason: .prazo, seconds: 0, similarity: 0)]
+    let text = refineLogText(e, stamp: "2026-12-17 10:00:00", dictation: id)
+    #expect(text == """
+        [2026-12-17 10:00:00] 0.46s sim=1.00 QWEN ditado=\(id.uuidString)
+          whisper: a b
+          final:   A b.
+        [2026-12-17 10:00:00] 0.00s sim=0.00 PRAZO ditado=\(id.uuidString)
+          whisper: c
+          final:   c
+        """)
+}
+private struct DiskFull: Error {}
+@Test func failingRecordsNeverStopThePaste() {
+    var pasted = false
+    var ran: [Int] = []
+    var failures = 0
+    deliverThenRecord(
+        paste: { pasted = true },
+        records: [{ throw DiskFull() }, { ran.append(2) }, { throw DiskFull() }],
+        failed: { _ in failures += 1 })
+    #expect(pasted && ran == [2] && failures == 2)
+}
+
+@Test func refineGuardRejectsDroppedContractionNegation() {
+    #expect(!refineGuard(raw: "I don't authorize this transfer to the supplier", out: "I authorize this transfer to the supplier").accepted)
+    #expect(refineGuard(raw: "I don't think so", out: "I don't think so.").accepted)
+}
+
+@Test func refineGuardRejectsChangedNumbers() {
+    #expect(!refineGuard(raw: "Transfere 100 euros para a conta", out: "Transfere 900 euros para a conta").accepted)
+    #expect(refineGuard(raw: "transfere 100 euros para a conta", out: "Transfere 100 euros para a conta.").accepted)
+}
+
+@Test func refineGuardRejectsMovedNegation() {
+    #expect(!refineGuard(raw: "I can't approve the transfer but I will review it today", out: "I can approve the transfer but I won't review it today").accepted)
+    #expect(!refineGuard(raw: "não autorizo a compra mas revejo o contrato hoje", out: "autorizo a compra mas não revejo o contrato hoje").accepted)
+    #expect(refineGuard(raw: "eu não autorizo a compra", out: "Eu não autorizo a compra.").accepted)
+}
+
+@Test func refineGuardRejectsSignAndOrderChangesInNumbers() {
+    #expect(!refineGuard(raw: "O saldo é -100 euros", out: "O saldo é 100 euros").accepted)
+    #expect(!refineGuard(raw: "Transfere hoje 100 euros para Ana e 900 euros para Luís", out: "Transfere hoje 900 euros para Ana e 100 euros para Luís").accepted)
+}
+
+@Test func refineGuardOnlyAcceptsDeletionsOfWords() {
+    #expect(!refineGuard(raw: "Transfere hoje 100 euros para Ana e 900 euros para Luís", out: "Transfere hoje 100 euros para Luís e 900 euros para Ana").accepted)
+    #expect(!refineGuard(raw: "A Ana respondeu 'não' ao pedido de transferência da conta principal", out: "A Ana respondeu 'sim' ao pedido de transferência da conta principal").accepted)
+    #expect(!refineGuard(raw: "O código de acesso da conta principal é A123", out: "O código de acesso da conta principal é B123").accepted)
+    #expect(refineGuard(raw: "então hã eu queria marcar a reunião de quarta feira", out: "Então eu queria marcar a reunião de quarta-feira.").accepted)
+    #expect(refineGuard(raw: "eu nao autorizo a compra", out: "Eu não autorizo a compra.").accepted)
+}
+
+@Test func refineGuardOnlyDeletesFillersAndRepeats() {
+    #expect(!refineGuard(raw: "Transfere 100 euros para a Ana amanhã se eu confirmar", out: "Transfere 100 euros para a Ana amanhã").accepted)
+    #expect(!refineGuard(raw: "manda a Ana e o Luís para a reunião de amanhã", out: "Manda a Ana o Luís para a reunião de amanhã.").accepted)
+    #expect(refineGuard(raw: "tipo hã eu queria eu queria marcar a reunião né", out: "Eu queria marcar a reunião.").accepted)
 }
