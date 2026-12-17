@@ -140,6 +140,7 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
             button.isHidden = button !== undoButton
         }
         noticeLabel.textColor = .labelColor
+        noticeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let noticeSpacer = NSView()
         noticeSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         noticeRow.setViews([noticeLabel, noticeSpacer, undoButton, replaceButton], in: .leading)
