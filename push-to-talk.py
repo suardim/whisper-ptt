@@ -68,7 +68,8 @@ def clean_text(text):
     if lower in HALLUCINATIONS:
         return ""
     for phrase in HALLUCINATIONS:
-        if lower.endswith(phrase):
+        lower = text.lower()
+        if lower.endswith(phrase) and (len(lower) == len(phrase) or lower[-len(phrase) - 1].isspace()):
             text = text[:len(text) - len(phrase)].strip()
     text = collapse_repetitions(text)
     text = re.sub(r' +', ' ', text)

@@ -47,6 +47,13 @@ class TestCleanText(unittest.TestCase):
     def test_clean_text_strips_repetition(self):
         self.assertEqual(ptt.clean_text("da da da da da da"), "")
 
+    def test_clean_text_keeps_words_ending_like_hallucinations(self):
+        self.assertEqual(ptt.clean_text("Vou fazer isso."), "Vou fazer isso.")
+        self.assertEqual(ptt.clean_text("Mandei para o Bayou."), "Mandei para o Bayou.")
+
+    def test_clean_text_strips_trailing_hallucination(self):
+        self.assertEqual(ptt.clean_text("Mandei o relatório. Thanks for watching."), "Mandei o relatório.")
+
     def test_clean_text_keeps_real(self):
         self.assertEqual(ptt.clean_text("  preciso de um plano  "), "preciso de um plano")
 
