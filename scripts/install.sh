@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 APPS=${WP_APPS:-$HOME/Applications}
 AGENTS=${WP_AGENTS:-$HOME/Library/LaunchAgents}
@@ -8,7 +8,8 @@ PY=/Users/user/.pyenv/versions/3.11.9/bin/python3
 ID=com.suardim.whisper-ptt
 UIDN=$(id -u)
 PLIST="$AGENTS/$ID.plist"
-[ -d "$SRC/.git" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
+[ "$(git -C "$SRC" rev-parse --git-dir)" = "$(git -C "$SRC" rev-parse --git-common-dir)" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
+START="$SRC/start.command"
 case "$APPS" in *[\&\<\>]*) echo "caminho com & < >: $APPS" >&2; exit 1 ;; esac
 
 quit_app() {
@@ -19,12 +20,13 @@ quit_app() {
       sleep 0.5
     done
     echo "a app não saiu; fecha-a e corre de novo" >&2
+    rollback
     exit 1
   fi
 }
 
 MODEL=$(sed -n 's/^REPO = "\(.*\)"$/\1/p' "$SRC/worker/transcribe.py")
-HF_HUB_OFFLINE=1 "$PY" -I -c 'import sys, mlx_whisper; from huggingface_hub import snapshot_download as s; import pathlib; p = pathlib.Path(s(sys.argv[1], local_files_only=True)); assert any(p.glob("weights.*")), "faltam os pesos"' "$MODEL"
+HF_HUB_OFFLINE=1 "$PY" -I -c 'import sys, mlx_whisper; from huggingface_hub import snapshot_download as s; import pathlib; p = pathlib.Path(s(sys.argv[1], local_files_only=True)); assert any(w.is_file() and w.stat().st_size for w in p.glob("weights.*")), "faltam os pesos"' "$MODEL"
 echo "ok: $PY importa mlx_whisper e $MODEL está em cache"
 
 mkdir -p "$APPS" "$AGENTS" "$DATA"
@@ -34,8 +36,22 @@ zsh "$SRC/scripts/build-app.sh" WhisperPTT "$ID" "$TMPD/WhisperPTT.app"
 codesign --verify --strict "$TMPD/WhisperPTT.app"
 echo "ok: app montada e assinada em $TMPD"
 
-osascript -e "tell application \"System Events\" to delete (every login item whose path ends with \"whisper-ptt/start.command\")"
+for F in vocabulary.txt history.txt; do
+  if [ ! -e "$DATA/$F" ] && [ -e "$SRC/$F" ]; then
+    cp "$SRC/$F" "$DATA/$F"
+    echo "copiado para dados: $F"
+  fi
+done
+
+osascript -e "tell application \"System Events\" to delete (every login item whose path is \"$START\")"
 echo "ok: start.command fora dos Login Items"
+
+rollback() {
+  osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$START\", hidden:false}" || true
+  (cd "$SRC" && nohup "$PY" push-to-talk.py --model large >/dev/null 2>&1 &)
+  echo "falhou: Python reposto" >&2
+}
+trap rollback ERR
 
 launchctl bootout "gui/$UIDN/$ID" 2>/dev/null || true
 quit_app
@@ -49,13 +65,6 @@ if [ -e "$APPS/WhisperPTT.app" ]; then
 fi
 mv "$TMPD/WhisperPTT.app" "$APPS/WhisperPTT.app"
 echo "ok: app instalada em $APPS/WhisperPTT.app"
-
-for F in vocabulary.txt history.txt; do
-  if [ ! -e "$DATA/$F" ] && [ -e "$SRC/$F" ]; then
-    cp "$SRC/$F" "$DATA/$F"
-    echo "copiado para dados: $F"
-  fi
-done
 
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

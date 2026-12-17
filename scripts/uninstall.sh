@@ -8,7 +8,7 @@ ID=com.suardim.whisper-ptt
 UIDN=$(id -u)
 START="$SRC/start.command"
 PLIST="$AGENTS/$ID.plist"
-[ -d "$SRC/.git" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
+[ "$(git -C "$SRC" rev-parse --git-dir)" = "$(git -C "$SRC" rev-parse --git-common-dir)" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
 
 launchctl bootout "gui/$UIDN/$ID" 2>/dev/null || true
 rm -f "$PLIST"
@@ -26,12 +26,13 @@ if pgrep -x WhisperPTT >/dev/null; then
   fi
 fi
 pkill -f push-to-talk.py || true
+trap 'pgrep -f push-to-talk.py >/dev/null || (cd "$SRC" && nohup "$PY" push-to-talk.py --model large >/dev/null 2>&1 &)' EXIT
 pkill -f 'rec -q .*ptt_recording.wav' || true
 
 for F in vocabulary.txt history.txt; do
   if [ -e "$DATA/$F" ]; then
     cp "$DATA/$F" "$SRC/$F"
-    mv "$DATA/$F" "$DATA/$F.devolvido-$(date +%Y%m%d%H%M%S)"
+    mv "$DATA/$F" "$DATA/$F.devolvido-$(date +%Y%m%d%H%M%S)-$$" || echo "aviso: não consegui arquivar $DATA/$F; apaga-o antes de reinstalar" >&2
     echo "devolvido ao repo: $F"
   fi
 done
