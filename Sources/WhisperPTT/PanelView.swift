@@ -64,6 +64,9 @@ final class PanelView: NSVisualEffectView {
         scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 0)
         scrollHeight.isActive = true
 
+        trailing.lineBreakMode = .byClipping
+        trailing.setContentCompressionResistancePriority(.required, for: .horizontal)
+        trailing.setContentHuggingPriority(.required, for: .horizontal)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let header = NSStackView(views: [dot, title, spacer, trailing])

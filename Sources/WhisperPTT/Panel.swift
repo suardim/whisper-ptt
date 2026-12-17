@@ -25,7 +25,6 @@ final class Panel {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
-        window.ignoresMouseEvents = true
         window.contentView = view
     }
 
