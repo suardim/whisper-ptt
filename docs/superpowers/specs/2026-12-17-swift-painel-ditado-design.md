@@ -4,10 +4,10 @@ Issue: suardim/whisper-ptt#1 (decisões do grill no 1.º comentário). Protótip
 
 ## Resumo
 
-- A app passa de Python para Swift. As teclas mantêm-se: Command direito só com Whisper, Option direito com Whisper + Qwen.
+- A janela, as teclas e o ícone passam para Swift. O motor de voz de hoje fica, mas sempre carregado. As teclas mantêm-se: Command direito só com Whisper, Option direito com Whisper + Qwen.
 - Ao carregar numa tecla, aparece uma barra escura em baixo no ecrã. Mostra o texto enquanto falas e se o Qwen está a rever.
 - Clicas numa palavra mal ouvida e corriges. A app grava a correção no dicionário sozinha, com "Desfazer", e oferece "Substituir no texto".
-- Mais rápido: o modelo fica carregado e o Qwen revê enquanto ainda falas. Meta: o texto aparece até 1 s depois de largares o Command, ou 2 s depois do Option.
+- Mais rápido: o modelo deixa de recarregar a cada ditado e o Qwen revê enquanto ainda falas. Meta: o texto aparece até 1 s depois de largares o Command, ou 2 s depois do Option.
 - Fica para a v2: gravação que se bloqueia sozinha, paragem quando te calas, aviso de tecla escorregada. O Python só se apaga depois de validares a versão Swift.
 
 ## Problem Statement
@@ -19,7 +19,7 @@ Issue: suardim/whisper-ptt#1 (decisões do grill no 1.º comentário). Protótip
 
 ## Solution
 
-App Swift nativa de menu bar, painel flutuante sem roubar foco. Whisper em processo, sempre carregado, em streaming. Qwen revê frases já fechadas durante a fala. Correção de uma palavra no painel grava regra e termo no dicionário.
+App Swift nativa de menu bar, painel flutuante sem roubar foco. Whisper de hoje (`mlx_whisper`) num processo Python à parte, sempre carregado; ao vivo por re-transcrição da cauda ainda não fechada. Qwen revê frases já fechadas durante a fala. Correção de uma palavra no painel grava regra e termo no dicionário.
 
 ## User Stories
 
@@ -40,63 +40,97 @@ Ator: Matheus.
 
 **Stack (tudo novo)**
 - Swift 6 + SwiftPM, Command Line Tools, sem Xcode. Executável + `.app` montada por script: Info.plist com `CFBundleIdentifier` `com.suardim.whisper-ptt`, `LSUIElement`, `NSMicrophoneUsageDescription`. Instalada em `~/Applications/WhisperPTT.app`.
-- Única dependência nova: `https://github.com/argmaxinc/argmax-oss-swift` (ex-WhisperKit), tag `v1.1.1` (08/10/2026), `.product(name: "WhisperKit", package: "argmax-oss-swift")`, `Package.resolved` no git. Confirmado na fonte: `AudioStreamTranscriber` (actor; `init(..., audioProcessor:, decodingOptions:, ..., stateChangeCallback:)`), `DecodingOptions.promptTokens/usePrefillPrompt/detectLanguage`; `maxTokenContext = 224`; o descodificador guarda só o sufixo do prompt (`promptTokens.suffix(111)`) e cada token de prompt tira um token ao texto da janela.
-- Modelo `openai_whisper-large-v3-v20240930_turbo_632MB` (CoreML). `downloadBase` = `~/Library/Application Support/whisper-ptt/models` (o padrão é `Documents/huggingface` e dispara o pedido de acesso a Documentos).
-- Sem mlx-swift (precisa do compilador Metal do Xcode). Sem Parakeet (não aceita prompt; ver Out of Scope).
+- Sem dependências Swift novas. Motor: worker Python (abaixo) com `mlx_whisper` e `mlx-community/whisper-large-v3-turbo`, já instalados e em cache (`~/.cache/huggingface`); nada a descarregar.
+- Recusados (spike #3, PR #13): WhisperKit v1.1.1 (com prompt perde texto acima de 30 s; ~2× mais lento); mlx-swift (precisa do compilador Metal do Xcode); Parakeet (sem prompt; ver Out of Scope).
 - Qwen: Ollama já existente (`/api/chat`, `qwen3.5:2b`, `think:false`, `temperature 0`, mesmo prompt de sistema do Python), `keep_alive: -1`, aquecido no arranque.
 - Assinatura: certificado autoassinado "whisper-ptt local" (keychain de login, confiança para assinar código; pede a senha do Matheus uma vez). Porquê: com ad-hoc o macOS esquece as permissões a cada build.
+- Áudio: a app grava com `AVAudioEngine` (16 kHz mono float32). Sem `rec`/sox. A permissão de microfone é da app (persiste entre builds com o certificado; provado no spike).
 - Arranque: LaunchAgent `~/Library/LaunchAgents/com.suardim.whisper-ptt.plist`, `RunAtLoad`, `KeepAlive.SuccessfulExit=false`. Instância única por bundle id. Escrever o LaunchAgent pode precisar do "sim" do Matheus.
 - Permissões: Input Monitoring (tap de escuta) e Acessibilidade (`CGEventPost`), ambas obrigatórias. Verificar com `CGPreflightListenEventAccess` e `AXIsProcessTrusted`; se faltar alguma, o painel e o menu dizem qual e abrem os Ajustes.
 
 **Módulos**
 - `PTTCore` (biblioteca pura, sem AppKit; única costura de teste):
   - `clean(text, isLast)`: porta de `clean_text` + `collapse_repetitions`. A remoção de alucinações finais só corre com `isLast`.
-  - `similarity(a, b)`: palavras `\w+` em minúsculas, `CollectionDifference` da stdlib, `ratio = 2·(|a| − remoções)/(|a|+|b|)`. `refineGuard(raw, out)`: vazio ou `< 0,8` dá raw. A mesma diferença marca as mudanças do Qwen.
+  - `similarity(a, b)`: palavras `\w+` em minúsculas, `CollectionDifference` da stdlib, `ratio = 2·(|a| − remoções)/(|a|+|b|)`. `refineGuard(raw, out)`: vazio, `< 0,8` ou contagem diferente de algum termo de negação, termo a termo (não, nunca, nem, nada, ninguém, jamais, not, never, no) dá raw (porquê: apagar um "não" passa nos 0,8 e inverte o sentido; #7). A mesma diferença marca as mudanças do Qwen.
   - `Vocabulary`: `parse`/`serialize`, `apply(text)`, `promptText(budgetChars)`, `learn(word, replacement) -> Learned?`, `undo(Learned)`.
   - `Session`: máquina de estados (abaixo), sem efeitos.
-- `App` (AppKit, sem testes automáticos): ícone, painel, tap de teclas, WhisperKit, Ollama, colar, ficheiros.
+  - `stablePrefix(prev, cur)`: palavras iguais no início das duas hipóteses.
+  - `closedSegments(prev, cur)`: tempos em amostras absolutas (ver Transcrição). Ignora segmentos de texto vazio. Emparelha, pela ordem e a partir do início, os segmentos de `cur` (exceto o último com texto) iguais em texto e fim (±0,3 s) aos de `prev`; para no primeiro que difere. Devolve os fechados e as duas hipóteses sem eles (porquê: um par com fins 4,20 s e 4,00 s ficava na hipótese anterior e travava o fecho seguinte).
+  - `sentences(text)`: corte em `.?!` seguido de espaço.
+- `App` (AppKit, sem testes automáticos): ícone, painel, tap de teclas, áudio, worker, Ollama, colar, ficheiros.
+- `worker/transcribe.py` (Python, ~40 linhas): protocolo em **Worker**.
 
 **Máquina de estados (`Session`)**
 ```
-loading --modelo pronto--> idle            (tecla ignorada; painel "A preparar o modelo…")
+loading --1.º ready do worker--> idle      (só no arranque da app; tecla ignorada; painel "A preparar o modelo…")
 idle --press(key)--> recording(key)
 recording --keyDown ou flagsChanged de outro modificador--> idle   (cancelado, nada colado)
 recording --release, premido <0,3 s--> idle
 recording --release--> finalizing
 recording --300 s--> idle                  (watchdog)
 finalizing --texto vazio--> idle ("Sem fala")
-finalizing(cmd) --texto--> pasted
-finalizing(opt) --texto--> refining --fim ou prazo--> pasted
+finalizing --desistiu--> idle              ("Ditado guardado" ou "Não consegui guardar"; nada colado)
+finalizing(cmd) --texto--> pasting
+finalizing(opt) --texto--> refining --fim ou prazo--> pasting
+pasting --⌘V enviado--> pasted
+pasting --app da frente mudou ou Auto-Type desligado--> copied   (só clipboard; sem "Substituir" nem edição)
+copied --5 s--> idle
+copied --press--> recording
 pasted --clique numa palavra--> editing --Enter--> pasted | --Esc--> pasted
 pasted --5 s sem rato por cima--> idle
 pasted --press--> recording
-finalizing/refining/editing --press--> ignorado
+finalizing/refining/pasting/editing --press--> ignorado
 ```
+- `pasting` dura o atraso antes do ⌘V; não aceita cliques nem teclas (porquê: editar ou ditar antes do ⌘V colava texto trocado). O pid da app da frente confere-se imediatamente antes do `CGEventPost`.
 - `editing` ignora as teclas de ditado (porquê: o Option direito escreve acentos US-Intl ao editar).
-- Estados sem desenho no protótipo (`loading`, "Sem fala", permissões, erro do dicionário) são só texto na linha de estado.
+- O estado do worker (pronto, a reiniciar) é separado da `Session`. Gravar, largar e cancelar funcionam igual com o worker a reiniciar: a gravação continua sem texto ao vivo e o pedido final espera pelo `ready`. Cancelar apaga o áudio e o ficheiro do pedido.
+- Estados sem desenho no protótipo (`loading`, "Sem fala", "Ditado guardado", "Copiado", permissões, erro do dicionário) são só texto na linha de estado.
 
 **Teclas**
 - `CGEventTap` só de escuta: `flagsChanged` (keycode 54 ⌘ direito, 61 ⌥ direito; premir/largar pelos bits do dispositivo, confirmados nos headers do SDK), `keyDown`, `leftMouseDown`.
 - Eventos da própria app marcados com `eventSourceUserData` e ignorados pelo tap. `keyDown` com o painel como janela-chave é ignorado; `leftMouseDown` fora do painel conta sempre.
 - `tapDisabledByTimeout` → reativar de imediato.
 
+**Worker**
+- A app lança `<python> Contents/Resources/transcribe.py` no arranque (`Process` + pipes), com `HF_HUB_OFFLINE=1` (o modelo já está na cache; sem rede). `<python>` = `/Users/user/.pyenv/versions/3.11.9/bin/python3`, constante no código. `scripts/build-app.sh` copia `worker/transcribe.py` para `Contents/Resources/` antes de assinar.
+- Protocolo: uma linha JSON UTF-8 por mensagem, `flush` a cada linha. stdout só leva JSON; stderr vai para `worker.log` na pasta de dados.
+  - Arranque: carrega o modelo, aquece com 1 s de silêncio, escreve `{"ready":true}`.
+  - Pedido: `{"id":n,"audio":"<ficheiro>","prompt":"...","language":null|"pt"|...}`. Ficheiro float32 little-endian (`<f4`), mono, 16 kHz, em `NSTemporaryDirectory()` (privado do utilizador), escrito antes e nunca alterado depois; a app apaga-o quando o pedido acaba com sucesso, quando o ditado é cancelado, quando é um pedido ao vivo descartado, ou ao desistir (o que se guarda em `falhados/` é o buffer inteiro, ver abaixo). Um `error` não o apaga, porque o reenvio precisa dele.
+  - Resposta: `{"id":n,"text":"...","language":"pt","segments":[{"start":s,"end":s,"text":"..."}]}` (tempos relativos ao início do ficheiro), ou `{"id":n,"error":"..."}`. JSON inválido: `{"id":null,"error":"..."}`, e o worker continua.
+  - `np.fromfile(dtype='<f4')` → `mlx_whisper.transcribe(array, initial_prompt=prompt, language=language, condition_on_previous_text=False, path_or_hf_repo="mlx-community/whisper-large-v3-turbo")`. Um pedido de cada vez.
+- Prazos: `ready` em 120 s; resposta em 10 s + duração do áudio. Passou: mata e relança.
+- A app guarda no máximo um pedido ao vivo em curso e um pedido final pendente (o do ditado atual); não há fila. Worker morre ou passa o prazo: relança logo (a partir do 3.º falhanço seguido, espera 5 s entre tentativas); o pedido ao vivo descarta-se, o final reenvia-se no `ready`.
+- Falhanço = morte, prazo ou `error` no pedido final. `error` com o worker vivo: reenvia logo o mesmo pedido. 4 falhanços seguidos do mesmo pedido final: desiste. O áudio inteiro do ditado (o buffer em memória, não o ficheiro do pedido, que em Cauda só tem o fim) vai para `falhados/<UUID>.f32` na pasta de dados; só depois de a escrita ser confirmada se apaga o temporário e se diz "Ditado guardado". Se a escrita falhar, o buffer fica em memória pelo UUID, o painel diz "Não consegui guardar o ditado" e o menu oferece "Tentar de novo" (nova transcrição ou nova escrita) até a app sair. Em ambos os casos, o menu mostra o erro do worker e nada se cola.
+- Só a resposta ao pedido final ativo fecha o ditado e consome-se uma vez: Command → `pasting`; Option → `refining` e depois `pasting`. Cada ditado cola no máximo uma vez. Se a app da frente mudou desde que largou (pid), vai para `copied`: o texto fica no clipboard e o painel diz "Copiado".
+- A app ao sair termina o worker. Worker órfão (stdin fechado) sai sozinho.
+
 **Transcrição**
-- WhisperKit carregado uma vez. Um `AudioStreamTranscriber` novo por gravação (opções fixadas no `init`, com o prompt atual). O painel mostra `confirmed` a branco e `unconfirmed` a cinzento; a app guarda o último `State` do callback.
-- Ao largar: ignorar callbacks seguintes, parar e esperar que a tarefa de streaming acabe. Depois, uma descodificação de `audioSamples` a partir do fim do último segmento confirmado. Texto final = confirmados + essa descodificação → `clean(isLast)` → `apply`.
-- Prompt: `promptText(budgetChars)` monta histórico → termos manuais → termos aprendidos (do mais antigo ao mais recente) e corta pela frente, em fronteira de termo, até ao orçamento. A app corta, para o WhisperKit nunca cortar (ele guarda o fim, onde ficam os aprendidos). Orçamento inicial de 200 caracteres (cerca de 50 tokens), afinado no spike. Linhas do histórico passam por `apply` (porquê: um "Versel" antigo no histórico voltaria a puxar o erro).
-- Idioma automático, como hoje.
+- Áudio acumulado em memória. `committed` = texto já fechado; `start` = amostra absoluta onde começa a cauda (0 ao começar). Cada pedido leva o UUID do ditado e guarda a sua origem (`start` no momento do pedido) e o seu comprimento. Tempos dos segmentos em amostras absolutas: `origem + round(t × 16000)`. Um segmento que acabe depois do fim do áudio enviado nunca fecha (o MLX pode devolver fins da janela com silêncio).
+- Ao vivo: com o worker livre e ≥1 s de áudio novo desde o último pedido, pede a transcrição de `audio[start:]`. Uma resposta ao vivo só se aplica se for do ditado ativo e a `Session` estiver em `recording` (porquê: um parcial de um ditado cancelado entraria no seguinte). Com a resposta: `closedSegments(anterior, atual)` passam para `committed` e `start` avança para o fim absoluto do último fechado. Painel: `committed` + `stablePrefix` da cauda a branco, o resto a cinzento. Porquê só a cauda: re-transcrever o áudio todo custava 4 s aos 113 s (spike), e o tempo de cada pedido cresceria sem limite.
+- Ao largar: ignora respostas ao vivo que ainda cheguem; espera pelo pedido em curso e pede a transcrição final de `audio[start:]`. Texto final = `committed` + texto final da cauda → `clean(isLast)` → `apply`.
+- Idioma: automático no primeiro pedido com texto; o `language` devolvido fixa-se para os pedidos seguintes do mesmo ditado (porquê: uma cauda curta ou com um termo inglês podia mudar a deteção). Novo ditado volta a automático.
+- Prompt: `promptText(budgetChars)` monta histórico → termos manuais → termos aprendidos (do mais antigo ao mais recente) e corta pela frente, em fronteira de termo. Orçamento de 500 caracteres (o do Python; o `mlx_whisper` guarda os últimos 223 tokens e não corta texto com ele, provado no spike). Aprendidos no fim porque o Whisper guarda o fim de um prompt longo. Linhas do histórico passam por `apply` (porquê: um "Versel" antigo no histórico voltaria a puxar o erro). Com `condition_on_previous_text=False`, o prompt só vale na primeira janela de 30 s de cada pedido; com caudas curtas, isso cobre quase tudo.
+- Modo da transcrição final, escolhido no 1.º passo do #5, antes de integrar o resto:
+  - **Cauda** (o descrito acima).
+  - **Integral** (reserva): o pedido final é o áudio todo e o texto final é só essa resposta; `committed` serve só para o painel. No Option, o Qwen ao vivo fica desligado e, ao largar, revê o texto final inteiro dentro do prazo que sobrar.
+  - Prova (script com o worker real e gravações do Matheus fora do git; ≈18, 60 e 120 s; 3 repetições cada): simula a cadência ao vivo (pedido a cada 1 s de áudio novo) e larga com um pedido ao vivo em curso. Publica, por duração, espera, `final_ms` e soma, nos dois modos. Cauda aceita-se se: `similarity` ≥ 0,95 com o integral em todas; nenhuma palavra perdida ou duplicada nas junções (diff de palavras à volta de cada fronteira, sem contar pontuação nem maiúsculas); mediana de espera + `final_ms` ≤ 800 ms em cada duração, não no conjunto. Senão, integral; se o integral também passar os 800 ms, o Matheus decide antes de seguir (ver Latência).
+- Latência: o que sobra ao largar é a cauda por fechar (normalmente alguns segundos) mais o pedido em curso. A meta de rapidez é a mediana dos ditados reais (`timings.csv`), qualquer duração. Se falhar, o Matheus decide (Parakeet, prazo, ou aceitar).
 
 **Qwen incremental (só Option)**
-- Durante a gravação, cada frase confirmada que acabe em `.?!` → `clean(isLast:false)` → `apply` → Qwen, em fila série. Sem corte por número de palavras (porquê: juntar pedaços cortados a meio da frase cria pontuação errada).
-- Ao largar, o resto vai ao Qwen. Prazo global: largar + 1,5 s; o que não estiver revisto segue em bruto (troca consciente: o Python esperava até 8 s). Cada pedido passa por `refineGuard`.
+- Durante a gravação, cada frase de `committed` que acabe em `.?!` → `clean(isLast:false)` → `apply` → Qwen, em fila série. `committed` já não muda, por isso a frase revista é final. Sem corte por número de palavras (porquê: juntar pedaços cortados a meio da frase cria pontuação errada).
+- Só no modo Cauda; no modo Integral, o Qwen revê só o texto final inteiro (ver Modo).
+- Ao largar, a referência é o texto final limpo (`committed` + cauda → `clean(isLast)` → `apply`), dividido em `sentences`. Cada frase reaproveita a revisão em cache se o texto for igual à chave; as outras vão ao Qwen. Assim, o que a limpeza final tirar (por exemplo, uma alucinação no fim) nunca volta por uma revisão antiga. Se a cauda final só chegar depois do prazo, o resto não vai ao Qwen e cola-se logo.
+- Resultados por ditado, com chave = texto enviado ao Qwen; pedidos iguais não se repetem; respostas de um ditado já colado ou cancelado ignoram-se. Prazo global: largar + 1,5 s; no prazo, o resultado fixa-se, o que não estiver revisto segue em bruto e as respostas seguintes ignoram-se (troca consciente: o Python esperava até 8 s). Cada pedido passa por `refineGuard`.
 - Junção: pedaços pela ordem, separados por um espaço.
 - Painel em `refining`: texto em bruto e "Qwen a rever…". As marcas das mudanças aparecem quando a revisão acaba (= estado 2 do protótipo), antes de colar.
-- `refine-log.txt`: uma entrada por pedaço, no formato do Python, com motivo `QWEN`, `FALLBACK` (guarda ou erro) ou `PRAZO` (passou o prazo).
+- Cada ditado recebe um UUID ao começar a gravar, igual em `refine-log.txt` e `timings.csv`; a hora de largar fica noutra coluna.
+- Escrever `history.txt`, `refine-log.txt` ou `timings.csv` nunca bloqueia nem atrasa o colar: escreve-se depois do ⌘V ou da cópia (`copied`), e uma falha só vai para o `worker.log`. `copied` também entra no histórico e na contagem de `PRAZO`; em `timings.csv` fica com `total_ms` vazio.
+- `refine-log.txt`: uma entrada por pedaço, no formato do Python mais `ditado=<id>`, com motivo `QWEN`, `FALLBACK` (guarda ou erro) ou `PRAZO` (passou o prazo, incluindo quando o prazo impediu o envio). A aceitação conta ditados com pelo menos um `PRAZO`, não pedaços.
 
 **Colar**
 - Como no Python: o clipboard fica com o texto e envia-se ⌘V por `CGEvent`. O atraso de 0,2 s fica constante e mede-se; baixa se não falhar. Antes de qualquer `CGEventPost`, o painel deixa de ser chave.
 - `history.txt`: `[AAAA-MM-DD HH:MM:SS] texto`.
-- `timings.csv` (novo): `data,tecla,ms`, em que `ms` = do evento de largar até ao `CGEventPost` do ⌘V.
+- `timings.csv` (novo): `ditado,largou,tecla,modo,duracao_s,espera_ms,final_ms,qwen_ms,total_ms`. `espera` = pedido ao vivo em curso ao largar; `final` = pedido final do modo em uso (cauda ou integral); `qwen` = só Option; `total` = do evento de largar até ao `CGEventPost` do ⌘V.
 
 **Painel**
 - `NSPanel` com `.nonactivatingPanel`, nível flutuante, `.canJoinAllSpaces` e `.fullScreenAuxiliary`, `becomesKeyOnlyIfNeeded = true`. Só fica chave ao editar uma palavra; Enter e Esc devolvem o foco à app anterior.
@@ -114,7 +148,7 @@ finalizing/refining/editing --press--> ignorado
 **Ficheiro do dicionário**
 - Formato do `vocabulary.txt` atual + linhas `velho => novo`. A app só escreve na secção `# -- Aprendido --` no fim; as linhas manuais nunca se reescrevem.
 - Antes de cada escrita, relê do disco (pode ter sido editado no TextEdit). Escrita atómica (temp + rename), na thread principal. Se falhar: "Não consegui gravar o dicionário", texto colado intacto.
-- Dados em `~/Library/Application Support/whisper-ptt/` (`vocabulary.txt`, `history.txt`, `refine-log.txt`, `timings.csv`, `models/`). Porquê: a app instalada não depende do repo nem suja o git.
+- Dados em `~/Library/Application Support/whisper-ptt/` (`vocabulary.txt`, `history.txt`, `refine-log.txt`, `timings.csv`). Porquê: a app instalada não depende do repo nem suja o git.
 
 **Substituir no texto**
 - Ativo se: Auto-Type ligado; desde o colar, nenhum `keyDown` nem clique fora do painel (sem contar os da app nem os feitos no painel); mesma app à frente (pid); painel aberto.
@@ -127,7 +161,7 @@ finalizing/refining/editing --press--> ignorado
 - Menu: estado, último texto, Auto-Type on/off, abrir dicionário, abrir histórico, abrir pasta de dados, sair.
 
 **Migração do Python**
-- Antes de começar: as alterações por commitar no checkout principal (`push-to-talk.py` com Option/Qwen, `start.command`, `tests/test_cleaning.py`, `vocabulary.txt`) entram num commit próprio.
+- Versão Python de referência guardada no main (`4fedbfa`, #12).
 - Script de instalação, a partir do repo:
   - copia `vocabulary.txt` e `history.txt` para a pasta de dados, se lá não existirem (correr 2× não duplica);
   - tira `start.command` dos Login Items;
@@ -139,7 +173,7 @@ finalizing/refining/editing --press--> ignorado
 
 ## Testing Decisions
 
-- Costura única: `PTTCore`, por `swift test`. Testa-se só o que entra e sai, sem mocks de AppKit.
+- Costura principal: `PTTCore`, por `swift test`. Testa-se só o que entra e sai, sem mocks de AppKit.
   - `clean`: os casos de `tests/test_cleaning.py` portados 1:1; `isLast:false` não corta alucinações.
   - `similarity`/`refineGuard`: os casos do Python (tradução rejeitada, pontuação e maiúsculas ignoradas, vazio dá raw).
   - `Vocabulary`:
@@ -150,10 +184,22 @@ finalizing/refining/editing --press--> ignorado
     - `apply`: palavra inteira, frase longa primeiro, capitalização, aprendida ganha a manual;
     - `promptText`: corta pela frente, aprendidos no fim, histórico passa por `apply`.
   - `Session`: cada transição da tabela.
-- Custo se a costura estiver errada: os erros de ligação (teclas, painel, WhisperKit) só aparecem no uso real e corrigem-se num ticket pequeno. Aceitável para um só utilizador.
+  - `stablePrefix`, `closedSegments`, `sentences`: hipótese que encolhe, último segmento nunca fechado, origens diferentes entre os dois pedidos.
+  - Prazo do Qwen: cauda que chega depois do prazo; resposta entre o prazo e o ⌘V ignorada.
+  - `refineGuard`: "Eu não autorizo a transferência" → "Eu autorizo a transferência" dá raw; trocar um "não" por um segundo "nunca" também dá raw.
+  - `closedSegments`: `[fala, vazio]` não fecha a fala; fim além do áudio enviado não fecha.
+  - Parcial de um ditado cancelado A que chega com B a gravar: ignorado.
+  - Option em Cauda: frase fechada "Teste." + cauda "Thanks for watching.": o texto final não traz o sufixo, com o Qwen a devolver a entrada e com o prazo passado.
+  - Desistência com `start > 0` (4 erros no mesmo ditado): `falhados/<UUID>.f32` tem o áudio inteiro; com a escrita a falhar, o buffer fica disponível para "Tentar de novo".
+  - Auto-Type desligado e mudança de app: linha em `history.txt`, `total_ms` vazio.
+  - Falha ao escrever os registos: o texto cola na mesma.
+  - `Session`: tecla e clique em `pasting` ignorados; `copied` sem "Substituir" nem edição; Auto-Type desligado vai para `copied`; Option em Integral passa por `refining`.
+  - Worker: 4 `error` seguidos ao mesmo pedido final, depois de `ready`, levam a `falhados/`; o ficheiro existe em cada reenvio.
+- Worker: `tests/test_worker.py` lança-o, envia JSON inválido e depois 1 s de silêncio; espera `ready`, `{"id":null,"error"}` e resposta ao pedido válido seguinte, sem o processo morrer. Depois, o mesmo pela `.app` assinada e instalada, com `HF_HUB_OFFLINE=1` (critério do #5). Corre com o Python do worker (usa o modelo real; lento, fora do `swift test`).
+- Custo se a costura estiver errada: os erros de ligação (teclas, painel, áudio, worker) só aparecem no uso real e corrigem-se num ticket pequeno. Aceitável para um só utilizador.
 - Aceitação manual (Matheus; o agente prepara os passos):
-  - Qwen cortado pelo prazo: nos últimos 20 ditados com Option, contar os `PRAZO` no `refine-log.txt`. Se forem mais de 3, o Matheus decide se alarga o prazo.
-  - Rapidez: mediana dos últimos 20 ditados de cada tecla em `timings.csv` (média do 10.º e 11.º valores, por ordem). Sucesso: Command ≤ 1000 ms, Option ≤ 2000 ms.
+  - Qwen cortado pelo prazo: nos últimos 20 ditados com Option, contar os ditados com `PRAZO` no `refine-log.txt`. Se forem mais de 3, o Matheus decide se alarga o prazo.
+  - Rapidez: mediana de `total_ms` dos últimos 20 ditados de cada tecla em `timings.csv` (média do 10.º e 11.º valores, por ordem). Sucesso: Command ≤ 1000 ms, Option ≤ 2000 ms.
   - Ícone: reproduzir a condição diagnosticada; o ícone vê-se.
   - Ao vivo: ao falar 10 s, o texto aparece antes de largar, com o fim a cinzento.
   - Painel: com o rato por cima, não fecha aos 5 s.
@@ -161,24 +207,19 @@ finalizing/refining/editing --press--> ignorado
   - Aprender: ditar "Ollama" (não está no dicionário); se sair mal, corrigir no painel e ditar de novo; se sair certo, corrigir outra palavra para um termo inventado e confirmar que o ditado seguinte o traz. Sai "Ollama", e a regra está em `vocabulary.txt`. "Desfazer" remove-a.
   - Substituir: funciona no Notes; o botão não aparece no Orca nem no Terminal.
   - Cancelar: ⌥+⇧ direitos (acorde do Voicebox), ⌘+Tab e ⌥ direito + letra não colam nada.
-  - Crash: depois de `kill -9`, a app volta em ≤10 s.
+  - Crash: depois de `kill -9` à app, volta em ≤10 s; `kill -9` ao worker durante a gravação, ao largar e com o pedido final em curso: o ditado cola uma só vez em cada caso. Worker morto 4 vezes seguidas com um pedido final pendente: áudio em `falhados/`, nada colado.
   - Login: depois de sair e voltar a entrar na sessão, `pgrep -f push-to-talk.py` não devolve nada e a app Swift está a correr.
 
 ## Out of Scope
 
 - v2: bloquear a gravação após 3 s; parar com o silêncio (o VAD da Orca é a ideia); confirmar com uma tecla; aviso de tecla escorregada.
 - Parakeet v3 (o motor da Orca): mais rápido, sem prompt. Reavaliar se a meta de rapidez falhar.
+- WhisperKit: reavaliar quando sair versão com a correção do filtro (commit `5f9cca623`), publicada há ≥7 dias.
 - Mudar o modelo do Qwen; tokens do Qwen ao vivo; idioma fixo; sincronizar entre Macs; Voicebox-fix.
 - Apagar o Python.
 
 ## Further Notes
 
 - 17/12/2026: Command Line Tools reinstaladas (Swift 6.3.3), aprovado pelo Matheus. `swift build` funciona. `swift test` só com swift-testing (sem XCTest nas CLT), `platforms: [.macOS(.v14)]` ou mais, e as flags `-Xswiftc -F<CLT>/Library/Developer/Frameworks`, `-Xlinker -F` e `-rpath` para essa pasta e para `<CLT>/Library/Developer/usr/lib` (verificado num pacote mínimo: 1 teste passou). Ficam num `scripts/test.sh`.
-- 1.º ticket (spike):
-  - `swift build` + `swift test` num pacote mínimo;
-  - compilar o WhisperKit só com as Command Line Tools;
-  - carregar o modelo 632MB e transcrever um WAV real em PT com prompt, para medir a latência e a truncagem e fixar o orçamento do prompt (o modelo é a variante comprimida, e o Python usa o turbo completo do MLX);
-  - criar e confiar o certificado;
-  - diagnosticar o ícone.
-
-  Se o WhisperKit não compilar ou ficar abaixo da qualidade do Python, para e volta ao Matheus.
+- Spike #3 (PR #13, 17/12): WhisperKit compila só com as CLT, mas foi recusado (motivos na Stack). Ficam: `scripts/test.sh`, `scripts/make-cert.sh`, `scripts/build-app.sh`, certificado "whisper-ptt local" confiado, microfone persistente entre builds.
+- Ícone: diagnóstico fechado (#4).
