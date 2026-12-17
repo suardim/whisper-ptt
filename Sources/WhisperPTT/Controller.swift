@@ -503,11 +503,11 @@ final class Controller {
         if restart { panel.show(s) } else { panel.redraw(s) }
     }
     private func replace() {
-        guard case .pasted = session.state, let p = pasted, AXIsProcessTrusted(), canReplace(p) else { return showPasted(restart: false) }
+        guard case .pasted = session.state, let p = pasted, let pid = p.pid, AXIsProcessTrusted(), canReplace(p) else { return showPasted(restart: false) }
         pasted?.inApp = p.text
         copyToClipboard(p.text)
-        postCommandZ()
-        postCommandV()
+        postCommand(6, to: pid)
+        postCommand(9, to: pid)
         menu.setLast(p.text)
         menu.setStatus("Substituído")
         showPasted()
