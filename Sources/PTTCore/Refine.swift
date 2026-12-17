@@ -20,22 +20,23 @@ public struct MarkedWord: Equatable, Sendable {
 }
 
 private let negationTerms = Set(
-    negations.union(["nada", "ninguém", "jamais", "nenhum", "nenhuma", "t", "cannot", "nothing", "nobody", "none"]).map { $0.folding(options: .diacriticInsensitive, locale: nil) })
+    negations.union(["nada", "ninguém", "jamais", "nenhum", "nenhuma", "cannot", "nothing", "nobody", "none"]).map { $0.folding(options: .diacriticInsensitive, locale: nil) })
 
 private func plainWords(_ s: String) -> [String] {
     s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }).map(String.init)
 }
 
-private func negationCounts(_ s: String) -> [String: Int] {
-    var counts: [String: Int] = [:]
-    for w in plainWords(s).map({ $0.folding(options: .diacriticInsensitive, locale: nil) }) where negationTerms.contains(w) {
-        counts[w, default: 0] += 1
-    }
-    return counts
+private func negationAnchors(_ s: String) -> [String] {
+    let w = s.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        .split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" })
+        .map { $0.folding(options: .diacriticInsensitive, locale: nil) }
+    return w.indices.filter { negationTerms.contains(w[$0]) || w[$0].hasSuffix("n't") }
+        .map { w[$0] + " " + ($0 + 1 < w.count ? w[$0 + 1] : "") }
 }
 
 private func numbers(_ s: String) -> [String] {
-    plainWords(s).filter { $0.contains(where: \.isNumber) }.sorted()
+    let r = try! NSRegularExpression(pattern: "-?\\d+(?:[.,]\\d+)*")
+    return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }
 }
 
 public func similarity(_ a: String, _ b: String) -> Double {
@@ -47,7 +48,7 @@ public func similarity(_ a: String, _ b: String) -> Double {
 public func refineGuard(raw: String, out: String) -> (text: String, similarity: Double, accepted: Bool) {
     let sim = similarity(raw, out)
     let o = out.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !o.isEmpty, sim >= refineMinSimilarity, negationCounts(raw) == negationCounts(o),
+    guard !o.isEmpty, sim >= refineMinSimilarity, negationAnchors(raw) == negationAnchors(o),
           numbers(raw) == numbers(o) else { return (raw, sim, false) }
     return (o, sim, true)
 }

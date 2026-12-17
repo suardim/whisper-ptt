@@ -612,3 +612,14 @@ private struct DiskFull: Error {}
     #expect(!refineGuard(raw: "Transfere 100 euros para a conta", out: "Transfere 900 euros para a conta").accepted)
     #expect(refineGuard(raw: "transfere 100 euros para a conta", out: "Transfere 100 euros para a conta.").accepted)
 }
+
+@Test func refineGuardRejectsMovedNegation() {
+    #expect(!refineGuard(raw: "I can't approve the transfer but I will review it today", out: "I can approve the transfer but I won't review it today").accepted)
+    #expect(!refineGuard(raw: "não autorizo a compra mas revejo o contrato hoje", out: "autorizo a compra mas não revejo o contrato hoje").accepted)
+    #expect(refineGuard(raw: "eu não autorizo a compra", out: "Eu não autorizo a compra.").accepted)
+}
+
+@Test func refineGuardRejectsSignAndOrderChangesInNumbers() {
+    #expect(!refineGuard(raw: "O saldo é -100 euros", out: "O saldo é 100 euros").accepted)
+    #expect(!refineGuard(raw: "Transfere hoje 100 euros para Ana e 900 euros para Luís", out: "Transfere hoje 900 euros para Ana e 100 euros para Luís").accepted)
+}
