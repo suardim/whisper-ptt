@@ -8,7 +8,9 @@ ID=com.suardim.whisper-ptt
 UIDN=$(id -u)
 START="$SRC/start.command"
 PLIST="$AGENTS/$ID.plist"
-[ "$(git -C "$SRC" rev-parse --git-dir)" = "$(git -C "$SRC" rev-parse --git-common-dir)" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
+GD=$(git -C "$SRC" rev-parse --git-dir)
+GC=$(git -C "$SRC" rev-parse --git-common-dir)
+[ "$GD" = "$GC" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
 
 launchctl bootout "gui/$UIDN/$ID" 2>/dev/null || true
 rm -f "$PLIST"
@@ -46,5 +48,4 @@ else
   echo "aviso: sem acesso aos Login Items; junta start.command à mão" >&2
 fi
 
-(cd "$SRC" && nohup "$PY" push-to-talk.py --model large >/dev/null 2>&1 &)
 echo "ok: Python a arrancar a partir de $SRC"

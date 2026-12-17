@@ -8,7 +8,9 @@ PY=/Users/user/.pyenv/versions/3.11.9/bin/python3
 ID=com.suardim.whisper-ptt
 UIDN=$(id -u)
 PLIST="$AGENTS/$ID.plist"
-[ "$(git -C "$SRC" rev-parse --git-dir)" = "$(git -C "$SRC" rev-parse --git-common-dir)" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
+GD=$(git -C "$SRC" rev-parse --git-dir)
+GC=$(git -C "$SRC" rev-parse --git-common-dir)
+[ "$GD" = "$GC" ] || { echo "corre a partir do clone principal, não de um worktree" >&2; exit 1; }
 START="$SRC/start.command"
 case "$APPS" in *[\&\<\>]*) echo "caminho com & < >: $APPS" >&2; exit 1 ;; esac
 
@@ -36,13 +38,6 @@ zsh "$SRC/scripts/build-app.sh" WhisperPTT "$ID" "$TMPD/WhisperPTT.app"
 codesign --verify --strict "$TMPD/WhisperPTT.app"
 echo "ok: app montada e assinada em $TMPD"
 
-for F in vocabulary.txt history.txt; do
-  if [ ! -e "$DATA/$F" ] && [ -e "$SRC/$F" ]; then
-    cp "$SRC/$F" "$DATA/$F"
-    echo "copiado para dados: $F"
-  fi
-done
-
 osascript -e "tell application \"System Events\" to delete (every login item whose path is \"$START\")"
 echo "ok: start.command fora dos Login Items"
 
@@ -57,6 +52,13 @@ launchctl bootout "gui/$UIDN/$ID" 2>/dev/null || true
 quit_app
 pkill -f push-to-talk.py || true
 pkill -f 'rec -q .*ptt_recording.wav' || true
+
+for F in vocabulary.txt history.txt; do
+  if [ ! -e "$DATA/$F" ] && [ -e "$SRC/$F" ]; then
+    cp "$SRC/$F" "$DATA/$F"
+    echo "copiado para dados: $F"
+  fi
+done
 
 if [ -e "$APPS/WhisperPTT.app" ]; then
   BACKUP="$APPS/WhisperPTT.app.$(date +%Y%m%d%H%M%S).noindex"
