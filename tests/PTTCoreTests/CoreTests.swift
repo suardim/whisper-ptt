@@ -169,3 +169,10 @@ private func seg(_ t: String, _ s: Double) -> Segment { Segment(text: t, end: In
     s.handle(.finalText(b, empty: true))
     #expect(s.state == .idle)
 }
+
+@Test func hallucinationGuardCatchesLoopsAndImpossibleSpeed() {
+    #expect(looksHallucinated("é só pra você " + String(repeating: "para ", count: 40), audioSeconds: 2.6))
+    #expect(looksHallucinated("um dois três quatro cinco seis sete oito nove dez onze", audioSeconds: 2))
+    #expect(!looksHallucinated("é só pra você passar pra lá", audioSeconds: 2.6))
+    #expect(!looksHallucinated("no no no", audioSeconds: 1))
+}

@@ -31,3 +31,9 @@ public func stablePrefix(_ prev: String, _ cur: String) -> Int {
     let b = cur.split(whereSeparator: \.isWhitespace)
     return zip(a, b).prefix { $0 == $1 }.count
 }
+
+public func looksHallucinated(_ text: String, audioSeconds: Double) -> Bool {
+    let words = text.split(whereSeparator: \.isWhitespace)
+    return collapseRepetitions(text) != words.joined(separator: " ")
+        || Double(words.count) > 5 * max(audioSeconds, 1)
+}
