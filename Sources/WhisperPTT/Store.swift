@@ -1,0 +1,102 @@
+import Foundation
+import PTTCore
+
+struct Store {
+    let dir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/whisper-ptt")
+    var vocabularyURL: URL { dir.appendingPathComponent("vocabulary.txt") }
+    var historyURL: URL { dir.appendingPathComponent("history.txt") }
+    var timingsURL: URL { dir.appendingPathComponent("timings.csv") }
+    var logURL: URL { dir.appendingPathComponent("worker.log") }
+    var failedDir: URL { dir.appendingPathComponent("falhados") }
+    var tempFailedDir: URL { URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("whisper-ptt-falhados") }
+
+    init() {
+        try? Self.privateDirectory(dir)
+        let kept = (try? FileManager.default.contentsOfDirectory(at: failedDir, includingPropertiesForKeys: nil)) ?? []
+        for url in [historyURL, timingsURL, logURL] + kept { chmod(url.path, 0o600) }
+        chmod(failedDir.path, 0o700)
+    }
+
+    static func privateDirectory(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        chmod(url.path, 0o700)
+    }
+
+    func vocabulary() -> Vocabulary {
+        Vocabulary(parsing: (try? String(contentsOf: vocabularyURL, encoding: .utf8)) ?? "")
+    }
+
+    func prompt(_ v: Vocabulary) -> String {
+        let lines = ((try? String(contentsOf: historyURL, encoding: .utf8)) ?? "")
+            .split(whereSeparator: \.isNewline).map(String.init)
+        return v.promptText(history: recentHistory(lines), budgetChars: 500)
+    }
+
+    func appendFD(_ url: URL) -> Int32 {
+        open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
+    }
+
+    func append(_ line: String, to url: URL) throws {
+        let fd = appendFD(url)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try h.write(contentsOf: Data((line + "\n").utf8))
+    }
+
+    func log(_ msg: String) {
+        try? append("[\(stamp(Date()))] app: \(msg)", to: logURL)
+    }
+
+    @discardableResult
+    func record(_ text: String, at date: Date, timing: String) -> Bool {
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        do {
+            try append("[\(stamp(date))] \(flat)", to: historyURL)
+        } catch {
+            log("histórico falhou: \(error)")
+            return false
+        }
+        do {
+            if !FileManager.default.fileExists(atPath: timingsURL.path) {
+                try append("ditado,largou,tecla,modo,duracao_s,espera_ms,final_ms,qwen_ms,total_ms", to: timingsURL)
+            }
+            try append(timing, to: timingsURL)
+        } catch {
+            log("timings falhou: \(error)")
+        }
+        return true
+    }
+
+    @discardableResult
+    func recordOrKeep(_ id: UUID, _ text: String, at date: Date, timing: String) -> Bool {
+        if record(text, at: date, timing: timing) { return true }
+        for folder in [failedDir, tempFailedDir] {
+            if (try? saveFailed(id, Data(text.utf8), ext: "txt", in: folder)) != nil { return true }
+        }
+        return false
+    }
+
+    func saveFailed(_ id: UUID, _ audio: [Float], in folder: URL? = nil) throws {
+        try saveFailed(id, f32Data(audio), ext: "f32", in: folder)
+    }
+
+    func saveFailed(_ id: UUID, _ data: Data, ext: String, in folder: URL? = nil) throws {
+        let folder = folder ?? failedDir
+        try Self.privateDirectory(folder)
+        let file = folder.appendingPathComponent("\(id.uuidString).\(ext)")
+        try data.write(to: file, options: .atomic)
+        chmod(file.path, 0o600)
+    }
+}
+
+func stamp(_ d: Date) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    return f.string(from: d)
+}
+
+func delete(_ url: URL) { try? FileManager.default.removeItem(at: url) }
+
+func ms(since d: Date) -> Int { Int(Date().timeIntervalSince(d) * 1000) }

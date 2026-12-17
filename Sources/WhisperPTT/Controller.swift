@@ -1,0 +1,367 @@
+import AppKit
+import PTTCore
+
+private struct InFlight {
+    let req: Int
+    let dictation: UUID
+    let isFinal: Bool
+    let file: URL
+    let origin: Int
+    let length: Int
+}
+
+private struct Unsaved {
+    let audio: [Float]
+    let file: URL?
+}
+
+private let readyText = "Pronto — mantém ⌘ direito"
+
+@MainActor
+final class Controller {
+    private var session = Session()
+    private let store = Store()
+    private let worker: Worker
+    private let recorder = Recorder()
+    private let tap = KeyTap()
+    private let menu: StatusMenu
+    private var d: Dictation?
+    private var delivering: (id: UUID, text: String)?
+    private var vocabulary = Vocabulary(parsing: "")
+    private var prompt = ""
+    private var inFlight: InFlight?
+    private var finalFile: URL?
+    private var nextReq = 0
+    private var pressedAt = Date()
+    private var pressPID: pid_t?
+    private var releaseFocus: AXUIElement?
+    private var releasedAt = Date()
+    private var releaseClipboard = 0
+    private var waitStartedAt: Date?
+    private var esperaMs = 0
+    private var finalStartedAt: Date?
+    private var workerError = ""
+    private var unsaved: [UUID: Unsaved] = [:]
+    private var missing: [Permission]?
+
+    init(script: String?) {
+        worker = Worker(script: script, stderrFD: store.appendFD(store.logURL), log: store.log)
+        menu = StatusMenu(store: store)
+        worker.onReady = { [unowned self] in workerReady() }
+        worker.onMessage = { [unowned self] in received($0) }
+        worker.onExit = { [unowned self] in workerExited() }
+        recorder.onSamples = { [unowned self] in samples($0, $1) }
+        tap.onPress = { [unowned self] in press() }
+        tap.onRelease = { [unowned self] in release() }
+        tap.onOther = { [unowned self] in other() }
+        menu.onRetry = { [unowned self] in retrySave() }
+    }
+
+    func start() {
+        Permission.missing.forEach { $0.request() }
+        refreshPermissions()
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            MainActor.assumeIsolated { self.refreshPermissions() }
+        }
+        guard worker.hasScript else {
+            store.log("worker/transcribe.py em falta no bundle; o worker não arranca")
+            menu.setStatus("Erro: falta o worker na app — reinstala")
+            return
+        }
+        worker.start()
+    }
+
+    func stop() {
+        recorder.stop()
+        recorder.flush()
+        worker.stop()
+        if let p = delivering {
+            let kept = store.recordOrKeep(p.id, p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),cmd,saiu,,,,,")
+            store.log("ditado \(p.id) não colado: a app saiu antes de colar\(kept ? "" : "; não consegui guardar o texto")")
+        }
+        if let dd = d, session.activeDictation == dd.id, !dd.audio.isEmpty {
+            _ = saveOnExit(dd.id, dd.audio)
+        }
+        for (id, u) in unsaved {
+            guard saveOnExit(id, u.audio) else { continue }
+            if let file = u.file { delete(file) }
+        }
+    }
+
+    private func saveOnExit(_ id: UUID, _ audio: [Float]) -> Bool {
+        for folder in [store.failedDir, store.tempFailedDir] {
+            do {
+                try store.saveFailed(id, audio, in: folder)
+                store.log("ditado \(id) guardado ao sair em \(folder.path)")
+                return true
+            } catch {
+                store.log("guardar o ditado \(id) ao sair falhou em \(folder.path): \(error)")
+            }
+        }
+        return false
+    }
+
+    private func refreshPermissions() {
+        let m = Permission.missing
+        if !m.contains(.input) { tap.install() }
+        guard m != missing else { return }
+        missing = m
+        menu.setMissing(m)
+    }
+
+    private func workerReady() {
+        if session.state == .loading {
+            session.handle(.workerReady)
+            menu.setStatus(readyText)
+        }
+        pump()
+    }
+
+    private func press() {
+        let id = UUID()
+        session.handle(.press(.command, id))
+        guard session.acceptsLive(for: id) else { return }
+        vocabulary = store.vocabulary()
+        prompt = store.prompt(vocabulary)
+        d = Dictation(id: id)
+        finalFile = nil
+        waitStartedAt = nil
+        esperaMs = 0
+        finalStartedAt = nil
+        pressedAt = Date()
+        pressPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        do {
+            try recorder.start(id)
+        } catch {
+            store.log("microfone falhou: \(error)")
+            session.handle(.otherInput)
+            d = nil
+            menu.setStatus("Microfone indisponível")
+            return
+        }
+        play("Tink")
+        menu.setStatus("A gravar…")
+        Timer.scheduledTimer(withTimeInterval: watchdogSeconds, repeats: false) { _ in
+            MainActor.assumeIsolated { self.watchdog(id) }
+        }
+    }
+
+    private func other() {
+        guard case .recording = session.state else { return }
+        session.handle(.otherInput)
+        cancel(readyText)
+    }
+
+    private func watchdog(_ id: UUID) {
+        guard d?.id == id, session.acceptsLive(for: id) else { return }
+        recorder.stop()
+        recorder.flush()
+        session.handle(.watchdog(id))
+        guard session.state == .idle, let dd = d else { return }
+        d = nil
+        keepAudio(dd.id, dd.audio, file: nil, status: "Gravação parada aos 5 min")
+    }
+
+    private func cancel(_ status: String) {
+        recorder.stop()
+        d = nil
+        menu.setStatus(status)
+    }
+
+    private func release() {
+        guard case .recording(_, let id) = session.state else { return }
+        session.handle(.release(heldSeconds: Date().timeIntervalSince(pressedAt)))
+        guard session.state == .finalizing(.command, id) else { return cancel(readyText) }
+        recorder.stop()
+        play("Pop")
+        releasedAt = Date()
+        releaseClipboard = NSPasteboard.general.changeCount
+        releaseFocus = focusedElement()
+        if releaseFocus == nil { store.log("foco indisponível ao largar; só confere a app da frente") }
+        if inFlight != nil { waitStartedAt = releasedAt }
+        menu.setStatus("A transcrever…")
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.sealCapture(id) } }
+    }
+
+    private func sealCapture(_ id: UUID) {
+        guard d?.id == id else { return }
+        d?.seal()
+        pump()
+    }
+
+    private func samples(_ id: UUID, _ s: [Float]) {
+        guard session.activeDictation == id, d?.append(s, from: id) == true else { return }
+        if session.acceptsLive(for: id) { pump() }
+    }
+
+    private func pump() {
+        guard worker.ready, inFlight == nil, var dd = d else { return }
+        if session.state == .finalizing(.command, dd.id) {
+            guard dd.sealed else { return }
+            if let w = waitStartedAt { esperaMs = ms(since: w) }
+            waitStartedAt = nil
+            if finalStartedAt == nil { finalStartedAt = Date() }
+            if dd.finalSlice.samples.isEmpty { return finish(Reply(text: "", language: nil, segments: []), length: 0) }
+            send(dd.finalSlice, isFinal: true)
+        } else if session.acceptsLive(for: dd.id), dd.wantsLive {
+            let slice = dd.liveSlice()
+            d = dd
+            send(slice, isFinal: false)
+        }
+    }
+
+    private func send(_ slice: (origin: Int, samples: ArraySlice<Float>), isFinal: Bool) {
+        guard let dd = d else { return }
+        let file = (isFinal ? finalFile : nil)
+            ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("wptt-\(UUID().uuidString).f32")
+        if !FileManager.default.fileExists(atPath: file.path) {
+            do {
+                try f32Data(slice.samples).write(to: file)
+            } catch {
+                store.log("ficheiro do pedido falhou: \(error)")
+                if isFinal { failFinal("não consegui escrever o áudio") }
+                return
+            }
+        }
+        nextReq += 1
+        let req: [String: Any] = ["id": nextReq, "audio": file.path, "prompt": prompt, "language": dd.language ?? NSNull(), "fast": !isFinal]
+        let length = slice.samples.count
+        guard worker.send(req, timeout: 10 + Double(length) / Double(sampleRate)) else {
+            if isFinal { finalFile = file; failFinal("o worker não recebeu o pedido") } else { delete(file) }
+            return
+        }
+        inFlight = InFlight(req: nextReq, dictation: dd.id, isFinal: isFinal, file: file, origin: slice.origin, length: length)
+    }
+
+    private func isActiveFinal(_ f: InFlight) -> Bool {
+        f.isFinal && d?.id == f.dictation && session.state == .finalizing(.command, f.dictation)
+    }
+
+    private func received(_ msg: [String: Any]) {
+        guard let f = inFlight, msg["id"] as? Int == f.req else {
+            if let e = msg["error"] { store.log("erro do worker sem pedido: \(e)") }
+            return
+        }
+        inFlight = nil
+        if let err = msg["error"] {
+            store.log("erro do worker no pedido \(f.req): \(err)")
+            if isActiveFinal(f) { finalFile = f.file; failFinal("\(err)") } else { delete(f.file) }
+            return pump()
+        }
+        delete(f.file)
+        if isActiveFinal(f) {
+            finalFile = nil
+            return finish(reply(msg), length: f.length)
+        } else if !f.isFinal, var dd = d, dd.id == f.dictation, session.acceptsLive(for: dd.id) {
+            dd.applyLive(reply(msg), origin: f.origin, length: f.length)
+            d = dd
+        }
+        pump()
+    }
+
+    private func finish(_ r: Reply, length: Int) {
+        guard var dd = d else { return }
+        let text = dd.finish(r, length: length, vocabulary: vocabulary)
+        d = dd
+        if let text { return deliver(text) }
+        store.log("cauda com sinais de alucinação; refaz integral")
+        pump()
+    }
+
+    private func workerExited() {
+        guard let f = inFlight else {
+            if let id = d?.id, session.state == .finalizing(.command, id) { failFinal("o worker morreu antes do ready") }
+            return
+        }
+        inFlight = nil
+        if isActiveFinal(f) { finalFile = f.file; failFinal("o worker morreu ou passou o prazo") } else { delete(f.file) }
+    }
+
+    private func failFinal(_ error: String) {
+        guard var dd = d else { return }
+        workerError = error
+        let gaveUp = dd.finalFailed()
+        d = dd
+        if gaveUp { giveUp(dd) } else { pump() }
+    }
+
+    private func giveUp(_ dd: Dictation) {
+        session.handle(.gaveUp(dd.id))
+        d = nil
+        keepAudio(dd.id, dd.audio, file: finalFile, status: "erro: \(workerError)")
+        finalFile = nil
+    }
+
+    private func keepAudio(_ id: UUID, _ audio: [Float], file: URL?, status: String) {
+        do {
+            try store.saveFailed(id, audio)
+            if let file { delete(file) }
+            menu.setStatus("Ditado guardado em falhados/ — \(status)")
+        } catch {
+            store.log("falhados/ falhou: \(error)")
+            unsaved[id] = Unsaved(audio: audio, file: file)
+            menu.setRetry(true)
+            menu.setStatus("Não consegui guardar o ditado — \(status)")
+        }
+    }
+
+    private func retrySave() {
+        for (id, u) in unsaved {
+            do {
+                try store.saveFailed(id, u.audio)
+                if let file = u.file { delete(file) }
+                unsaved[id] = nil
+            } catch {
+                store.log("falhados/ falhou de novo: \(error)")
+            }
+        }
+        menu.setRetry(!unsaved.isEmpty)
+        menu.setStatus(unsaved.isEmpty ? "Ditado guardado em falhados/" : "Não consegui guardar o ditado")
+    }
+
+    private func deliver(_ text: String) {
+        guard let dd = d else { return }
+        let finalMs = finalStartedAt.map { ms(since: $0) } ?? 0
+        d = nil
+        guard !text.isEmpty else {
+            session.handle(.finalText(dd.id, empty: true))
+            menu.setStatus("Sem fala")
+            return
+        }
+        session.handle(.finalText(dd.id, empty: false))
+        let written = NSPasteboard.general.changeCount == releaseClipboard ? copyToClipboard(text) : -1
+        let front = pressPID
+        delivering = (dd.id, text)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            MainActor.assumeIsolated { self.paste(dd, text, front: front, written: written, finalMs: finalMs) }
+        }
+    }
+
+    private func paste(_ dd: Dictation, _ text: String, front: pid_t?, written: Int, finalMs: Int) {
+        guard delivering?.id == dd.id else { return }
+        delivering = nil
+        var total = ""
+        let trusted = AXIsProcessTrusted()
+        let focusOK = focusUnchanged(released: releaseFocus, now: trusted ? focusedElement() : nil) { CFEqual($0, $1) }
+        let samePID = NSWorkspace.shared.frontmostApplication?.processIdentifier == front
+        let outcome = pasteOutcome(autoType: StatusMenu.autoType, trusted: trusted, samePID: samePID, sameFocus: focusOK,
+                                   clipboardIntact: NSPasteboard.general.changeCount == written)
+        switch outcome {
+        case .paste:
+            postCommandV()
+            total = "\(ms(since: releasedAt))"
+            session.handle(.pasteSent(dd.id))
+            menu.setStatus("Colado")
+        case .copied:
+            session.handle(.copiedOnly(dd.id))
+            menu.setStatus("Copiado")
+        case .clipboardChanged:
+            session.handle(.copiedOnly(dd.id))
+            menu.setStatus("Não colei: copiaste outra coisa (clica em Último para copiar)")
+        }
+        session.handle(.dismiss)
+        menu.setLast(text)
+        let dur = String(format: "%.1f", Double(dd.audio.count) / Double(sampleRate))
+        store.recordOrKeep(dd.id, text, at: Date(), timing: "\(dd.id),\(stamp(releasedAt)),cmd,\(dd.mode.rawValue),\(dur),\(esperaMs),\(finalMs),,\(total)")
+    }
+}
