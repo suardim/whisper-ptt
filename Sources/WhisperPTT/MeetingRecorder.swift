@@ -8,6 +8,7 @@ private struct TrackStatus {
     var lastSound = Date()
     var failure: Error?
     var missing = false
+    var waiting = 0
 }
 
 private final class MeetingTrack: @unchecked Sendable {
@@ -28,10 +29,17 @@ private final class MeetingTrack: @unchecked Sendable {
 
     func add(_ samples: [Float]) {
         guard !samples.isEmpty else { return }
-        lock.withLock {
+        let fits = lock.withLock {
             if Date().timeIntervalSince(state.lastHeard) > 2 { state.missing = true }
             state.lastHeard = Date()
+            guard state.waiting < meetingBacklogSamples else {
+                state.missing = true
+                return false
+            }
+            state.waiting += samples.count
+            return true
         }
+        guard fits else { return }
         queue.async { [self] in
             let level = rms(samples)
             do {
@@ -41,13 +49,16 @@ private final class MeetingTrack: @unchecked Sendable {
                 lock.withLock { state.failure = error }
             }
             lock.withLock {
+                state.waiting -= samples.count
                 state.level = level
                 if level > 0 { state.lastSound = Date() }
             }
         }
     }
 
-    func close() -> Bool {
+    func run(_ work: @escaping @Sendable () -> Void) { queue.async(execute: work) }
+
+    func close(wait: Double) -> Bool {
         let heard = Date().timeIntervalSince(status.lastHeard) < 2
         let done = DispatchSemaphore(value: 0)
         queue.async { [self] in
@@ -59,7 +70,7 @@ private final class MeetingTrack: @unchecked Sendable {
             }
             done.signal()
         }
-        let closed = done.wait(timeout: .now() + 3) == .success
+        let closed = done.wait(timeout: .now() + wait) == .success
         let s = status
         return closed && s.failure == nil && !s.missing && heard
     }
@@ -85,7 +96,9 @@ final class MeetingRecorder {
     func resume() -> Bool {
         for m in store.meetings() where m.state == .recording {
             if meeting == nil, resumesMeeting(m, lastSeen: store.meetingSeenAt(m.id), now: Date()) {
-                do { try begin(m, waitsForMic: true) } catch { store.log("retomar a reunião \(m.id) falhou: \(error)") }
+                var again = m
+                again.interrupted = true
+                do { try begin(again, waitsForMic: true) } catch { store.log("retomar a reunião \(m.id) falhou: \(error)") }
             } else {
                 finish(m)
             }
@@ -94,22 +107,17 @@ final class MeetingRecorder {
     }
 
     private func begin(_ m: Meeting, waitsForMic: Bool) throws {
+        try store.makeMeetingFolder(m.id)
+        let track = try MeetingTrack(store.meetingAudioURL(m.id))
         try store.saveMeeting(m)
         savedAt = Date()
-        let track: MeetingTrack
-        do {
-            track = try MeetingTrack(store.meetingAudioURL(m.id))
-        } catch {
-            if !waitsForMic { store.forgetMeeting(m.id) }
-            throw error
-        }
         self.track = track
         do {
             try startEngine(track)
         } catch {
             store.log("reunião: a captura não arrancou: \(error)")
             guard waitsForMic else {
-                _ = track.close()
+                _ = track.close(wait: 1)
                 self.track = nil
                 store.forgetMeeting(m.id)
                 throw error
@@ -162,7 +170,7 @@ final class MeetingRecorder {
         let now = Date()
         if now.timeIntervalSince(savedAt) > 10 {
             savedAt = now
-            do { try store.saveMeeting(m) } catch { store.log("reunião: não consegui marcar o estado: \(error)") }
+            track?.run { [store] in try? store.saveMeeting(m) }
         }
         return (s.level, problem(s, now))
     }
@@ -177,17 +185,33 @@ final class MeetingRecorder {
         return nil
     }
 
-    @discardableResult
-    func stop() -> (meeting: Meeting, complete: Bool)? {
-        guard let m = meeting else { return nil }
+    func stop(_ done: @escaping @MainActor (Meeting, Bool) -> Void) {
+        guard let (m, track) = release() else { return }
+        DispatchQueue.global().async {
+            let complete = track.close(wait: 60) && m.interrupted != true
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.finish(m)
+                    done(m, complete)
+                }
+            }
+        }
+    }
+
+    func stopNow() {
+        guard let (m, track) = release() else { return }
+        if !track.close(wait: 3) { store.log("reunião \(m.id): a app saiu com som em falta") }
+        finish(m)
+    }
+
+    private func release() -> (Meeting, MeetingTrack)? {
+        guard let m = meeting, let track else { return nil }
         stopEngine()
-        let complete = track?.close() ?? false
-        track = nil
+        self.track = nil
         meeting = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
-        finish(m)
-        return (m, complete)
+        return (m, track)
     }
 
     private func finish(_ m: Meeting) {
@@ -198,6 +222,8 @@ final class MeetingRecorder {
         } catch {
             store.log("fechar a reunião \(m.id) falhou: \(error)")
             store.forgetMeeting(m.id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { MainActor.assumeIsolated { self.finish(m) } }
+            return
         }
         store.log("reunião \(m.id) gravada: \(Int(store.meetingSeconds(m.id))) s")
     }

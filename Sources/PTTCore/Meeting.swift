@@ -5,6 +5,7 @@ public struct Meeting: Codable, Equatable, Sendable {
     public let id: UUID
     public let startedAt: Date
     public var state: State
+    public var interrupted: Bool?
 
     public init(id: UUID, startedAt: Date, state: State) {
         self.id = id
@@ -13,6 +14,7 @@ public struct Meeting: Codable, Equatable, Sendable {
     }
 }
 
+public let meetingBacklogSamples = 600 * sampleRate
 public let meetingResumeSeconds = 130.0
 
 public func resumesMeeting(_ meeting: Meeting, lastSeen: Date, now: Date) -> Bool {

@@ -111,7 +111,7 @@ final class Controller {
     }
 
     func stop() {
-        if meetings.stop()?.complete == false { store.log("reunião fechada ao sair com som em falta") }
+        meetings.stopNow()
         recorder.stop()
         recorder.flush()
         worker.stop()
@@ -164,10 +164,14 @@ final class Controller {
     private func stopMeeting() {
         meetingTimer?.invalidate()
         meetingTimer = nil
-        guard let (m, complete) = meetings.stop() else { return }
+        guard meetings.meeting != nil else { return }
         menu.setMeeting(false)
         play("Pop")
-        meetingPanel.show(.note("Reunião guardada · \(Int(store.meetingSeconds(m.id) / 60)) min" + (complete ? "" : " · perdeu-se parte do som"), autoHide: complete))
+        meetingPanel.show(.note("A guardar a reunião…", autoHide: false))
+        meetings.stop { [unowned self] m, complete in
+            guard meetings.meeting == nil else { return }
+            meetingPanel.show(.note("Reunião guardada · \(Int(store.meetingSeconds(m.id) / 60)) min" + (complete ? "" : " · perdeu-se parte do som"), autoHide: complete))
+        }
     }
 
     private func saveOnExit(_ id: UUID, _ audio: [Float]) -> Bool {

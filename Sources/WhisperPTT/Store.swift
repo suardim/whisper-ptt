@@ -119,9 +119,12 @@ struct Store {
         (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
     }
 
-    func saveMeeting(_ m: Meeting) throws {
+    func makeMeetingFolder(_ id: UUID) throws {
         try Self.privateDirectory(meetingsDir)
-        try Self.privateDirectory(meetingDir(m.id))
+        try Self.privateDirectory(meetingDir(id))
+    }
+
+    func saveMeeting(_ m: Meeting) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let file = meetingFileURL(m.id)
