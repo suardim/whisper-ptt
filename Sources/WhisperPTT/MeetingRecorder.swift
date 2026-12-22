@@ -15,6 +15,7 @@ private final class MeetingTrack: @unchecked Sendable {
     private let queue = DispatchQueue(label: "whisper-ptt.reuniao")
     private let lock = NSLock()
     private let handle: FileHandle
+    private let closing = DispatchGroup()
     private var state = TrackStatus()
 
     init(_ url: URL) throws {
@@ -58,9 +59,9 @@ private final class MeetingTrack: @unchecked Sendable {
 
     func run(_ work: @escaping @Sendable () -> Void) { queue.async(execute: work) }
 
-    func close(wait: Double) -> Bool {
+    func close(_ save: @escaping @Sendable () -> Void) {
         let heard = Date().timeIntervalSince(status.lastHeard) < 2
-        let done = DispatchSemaphore(value: 0)
+        closing.enter()
         queue.async { [self] in
             do {
                 try handle.synchronize()
@@ -68,11 +69,16 @@ private final class MeetingTrack: @unchecked Sendable {
             } catch {
                 lock.withLock { state.failure = error }
             }
-            done.signal()
+            if !heard { lock.withLock { state.missing = true } }
+            save()
+            closing.leave()
         }
-        let closed = done.wait(timeout: .now() + wait) == .success
+    }
+
+    func closedWhole(wait: Double) -> Bool {
+        guard closing.wait(timeout: .now() + wait) == .success else { return false }
         let s = status
-        return closed && s.failure == nil && !s.missing && heard
+        return s.failure == nil && !s.missing
     }
 }
 
@@ -86,6 +92,9 @@ final class MeetingRecorder {
     private var startedEngineAt = Date.distantPast
     private var activity: NSObjectProtocol?
     private var savedAt = Date.distantPast
+    private var closing: (meeting: Meeting, track: MeetingTrack)?
+    private static let endedKey = "reuniaoAcabada"
+    private static let lostKey = "reuniaoComSomPerdido"
 
     init(store: Store) { self.store = store }
 
@@ -94,13 +103,14 @@ final class MeetingRecorder {
     }
 
     func resume() -> Bool {
+        let ended = UserDefaults.standard.string(forKey: Self.endedKey)
         for m in store.meetings() where m.state == .recording {
-            if meeting == nil, resumesMeeting(m, lastSeen: store.meetingSeenAt(m.id), now: Date()) {
+            if meeting == nil, m.id.uuidString != ended, resumesMeeting(m, lastSeen: store.meetingSeenAt(m.id), now: Date()) {
                 var again = m
                 again.interrupted = true
                 do { try begin(again, waitsForMic: true) } catch { store.log("retomar a reunião \(m.id) falhou: \(error)") }
             } else {
-                finish(m)
+                Self.finish(m, in: store)
             }
         }
         return meeting != nil
@@ -117,9 +127,9 @@ final class MeetingRecorder {
         } catch {
             store.log("reunião: a captura não arrancou: \(error)")
             guard waitsForMic else {
-                _ = track.close(wait: 1)
                 self.track = nil
-                store.forgetMeeting(m.id)
+                markEnded(m.id)
+                track.close { [store] in store.forgetMeeting(m.id) }
                 throw error
             }
         }
@@ -146,8 +156,14 @@ final class MeetingRecorder {
             throw error
         }
         self.engine = engine
+        let current = ObjectIdentifier(engine)
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.restart("o microfone mudou") } }
+            DispatchQueue.main.async { 
+                MainActor.assumeIsolated {
+                    guard let self, let engine = self.engine, ObjectIdentifier(engine) == current else { return }
+                    self.restart("o microfone mudou")
+                }
+             }
         }
     }
 
@@ -188,10 +204,10 @@ final class MeetingRecorder {
     func stop(_ done: @escaping @MainActor (Meeting, Bool) -> Void) {
         guard let (m, track) = release() else { return }
         DispatchQueue.global().async {
-            let complete = track.close(wait: 60) && m.interrupted != true
+            let complete = track.closedWhole(wait: 60) && m.interrupted != true
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self.finish(m)
+                    if self.closing?.track === track { self.closing = nil }
                     done(m, complete)
                 }
             }
@@ -199,9 +215,16 @@ final class MeetingRecorder {
     }
 
     func stopNow() {
-        guard let (m, track) = release() else { return }
-        if !track.close(wait: 3) { store.log("reunião \(m.id): a app saiu com som em falta") }
-        finish(m)
+        _ = release()
+        guard let (m, track) = closing else { return }
+        guard !track.closedWhole(wait: 15) || m.interrupted == true else { return }
+        UserDefaults.standard.set(true, forKey: Self.lostKey)
+        store.log("reunião \(m.id): a app saiu com som em falta")
+    }
+
+    func takeLostSound() -> Bool {
+        defer { UserDefaults.standard.removeObject(forKey: Self.lostKey) }
+        return UserDefaults.standard.bool(forKey: Self.lostKey)
     }
 
     private func release() -> (Meeting, MeetingTrack)? {
@@ -211,20 +234,22 @@ final class MeetingRecorder {
         meeting = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
+        markEnded(m.id)
+        closing = (m, track)
+        track.close { [store] in Self.finish(m, in: store) }
         return (m, track)
     }
 
-    private func finish(_ m: Meeting) {
+    private func markEnded(_ id: UUID) { UserDefaults.standard.set(id.uuidString, forKey: Self.endedKey) }
+
+    private nonisolated static func finish(_ m: Meeting, in store: Store) {
         var done = m
         done.state = .recorded
         do {
             try store.saveMeeting(done)
+            store.log("reunião \(m.id) gravada: \(Int(store.meetingSeconds(m.id))) s")
         } catch {
             store.log("fechar a reunião \(m.id) falhou: \(error)")
-            store.forgetMeeting(m.id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { MainActor.assumeIsolated { self.finish(m) } }
-            return
         }
-        store.log("reunião \(m.id) gravada: \(Int(store.meetingSeconds(m.id))) s")
     }
 }

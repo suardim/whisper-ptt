@@ -99,7 +99,12 @@ final class Controller {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.refreshPermissions() }
         }
-        if meetings.resume() { showMeeting() }
+        let lost = meetings.takeLostSound()
+        if meetings.resume() {
+            showMeeting()
+        } else if lost {
+            meetingPanel.show(.note("A última reunião ficou sem parte do som", autoHide: false))
+        }
         guard worker.hasScript else {
             store.log("worker/transcribe.py em falta no bundle; o worker não arranca")
             menu.setStatus("Erro: falta o worker na app — reinstala")
