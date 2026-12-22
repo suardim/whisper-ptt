@@ -70,13 +70,13 @@ private final class MeetingTrack: @unchecked Sendable {
                 lock.withLock { state.failure = error }
             }
             if !heard { lock.withLock { state.missing = true } }
-            save()
             closing.leave()
+            save()
         }
     }
 
-    func closedWhole(wait: Double) -> Bool {
-        guard closing.wait(timeout: .now() + wait) == .success else { return false }
+    func closedWhole(by deadline: DispatchTime) -> Bool? {
+        guard closing.wait(timeout: deadline) == .success else { return nil }
         let s = status
         return s.failure == nil && !s.missing
     }
@@ -92,8 +92,8 @@ final class MeetingRecorder {
     private var startedEngineAt = Date.distantPast
     private var activity: NSObjectProtocol?
     private var savedAt = Date.distantPast
-    private var closing: (meeting: Meeting, track: MeetingTrack)?
-    private static let endedKey = "reuniaoAcabada"
+    private var closing: [(meeting: Meeting, track: MeetingTrack)] = []
+    private static let endedKey = "reunioesAcabadas"
     private static let lostKey = "reuniaoComSomPerdido"
 
     init(store: Store) { self.store = store }
@@ -103,9 +103,9 @@ final class MeetingRecorder {
     }
 
     func resume() -> Bool {
-        let ended = UserDefaults.standard.string(forKey: Self.endedKey)
+        let ended = UserDefaults.standard.stringArray(forKey: Self.endedKey) ?? []
         for m in store.meetings() where m.state == .recording {
-            if meeting == nil, m.id.uuidString != ended, resumesMeeting(m, lastSeen: store.meetingSeenAt(m.id), now: Date()) {
+            if meeting == nil, !ended.contains(m.id.uuidString), resumesMeeting(m, lastSeen: store.meetingSeenAt(m.id), now: Date()) {
                 var again = m
                 again.interrupted = true
                 do { try begin(again, waitsForMic: true) } catch { store.log("retomar a reunião \(m.id) falhou: \(error)") }
@@ -201,13 +201,16 @@ final class MeetingRecorder {
         return nil
     }
 
-    func stop(_ done: @escaping @MainActor (Meeting, Bool) -> Void) {
+    func stop(_ done: @escaping @MainActor (Meeting, Bool?) -> Void) {
         guard let (m, track) = release() else { return }
         DispatchQueue.global().async {
-            let complete = track.closedWhole(wait: 60) && m.interrupted != true
+            if track.closedWhole(by: .now() + 60) == nil {
+                DispatchQueue.main.async { MainActor.assumeIsolated { done(m, nil) } }
+            }
+            let complete = track.closedWhole(by: .distantFuture) == true && m.interrupted != true
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if self.closing?.track === track { self.closing = nil }
+                    self.closing.removeAll { $0.track === track }
                     done(m, complete)
                 }
             }
@@ -216,10 +219,9 @@ final class MeetingRecorder {
 
     func stopNow() {
         _ = release()
-        guard let (m, track) = closing else { return }
-        guard !track.closedWhole(wait: 15) || m.interrupted == true else { return }
-        UserDefaults.standard.set(true, forKey: Self.lostKey)
-        store.log("reunião \(m.id): a app saiu com som em falta")
+        let deadline = DispatchTime.now() + 15
+        let whole = closing.map { $0.track.closedWhole(by: deadline) == true && $0.meeting.interrupted != true }
+        if whole.contains(false) { UserDefaults.standard.set(true, forKey: Self.lostKey) }
     }
 
     func takeLostSound() -> Bool {
@@ -235,12 +237,15 @@ final class MeetingRecorder {
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         markEnded(m.id)
-        closing = (m, track)
+        closing.append((m, track))
         track.close { [store] in Self.finish(m, in: store) }
         return (m, track)
     }
 
-    private func markEnded(_ id: UUID) { UserDefaults.standard.set(id.uuidString, forKey: Self.endedKey) }
+    private func markEnded(_ id: UUID) {
+        let ended = UserDefaults.standard.stringArray(forKey: Self.endedKey) ?? []
+        UserDefaults.standard.set(Array((ended + [id.uuidString]).suffix(20)), forKey: Self.endedKey)
+    }
 
     private nonisolated static func finish(_ m: Meeting, in store: Store) {
         var done = m

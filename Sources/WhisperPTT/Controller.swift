@@ -99,10 +99,9 @@ final class Controller {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.refreshPermissions() }
         }
-        let lost = meetings.takeLostSound()
         if meetings.resume() {
             showMeeting()
-        } else if lost {
+        } else if meetings.takeLostSound() {
             meetingPanel.show(.note("A última reunião ficou sem parte do som", autoHide: false))
         }
         guard worker.hasScript else {
@@ -175,6 +174,7 @@ final class Controller {
         meetingPanel.show(.note("A guardar a reunião…", autoHide: false))
         meetings.stop { [unowned self] m, complete in
             guard meetings.meeting == nil else { return }
+            guard let complete else { return meetingPanel.show(.note("O disco está lento. Ainda a guardar, não feches a app", autoHide: false)) }
             meetingPanel.show(.note("Reunião guardada · \(Int(store.meetingSeconds(m.id) / 60)) min" + (complete ? "" : " · perdeu-se parte do som"), autoHide: complete))
         }
     }
