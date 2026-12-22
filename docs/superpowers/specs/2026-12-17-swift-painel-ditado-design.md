@@ -86,7 +86,7 @@ finalizing/refining/pasting/editing --press--> ignorado
 - Estados sem desenho no protótipo (`loading`, "Sem fala", "Ditado guardado", "Copiado", permissões, erro do dicionário) são só texto na linha de estado.
 
 **Teclas**
-- `CGEventTap` só de escuta: `flagsChanged` (keycode 54 ⌘ direito, 61 ⌥ direito; premir/largar pelos bits do dispositivo, confirmados nos headers do SDK), `keyDown`, `leftMouseDown`.
+- `CGEventTap` só de escuta: `flagsChanged` (keycode 54 ⌘ direito, 61 ⌥ direito, 60 ⇧ direito só para bloquear; premir/largar pelos bits do dispositivo, confirmados nos headers do SDK), `keyDown`, `leftMouseDown`.
 - Eventos da própria app marcados com `eventSourceUserData` e ignorados pelo tap. `keyDown` com o painel como janela-chave é ignorado; `leftMouseDown` fora do painel conta sempre.
 - `tapDisabledByTimeout` → reativar de imediato.
 
@@ -96,6 +96,7 @@ finalizing/refining/pasting/editing --press--> ignorado
   - Arranque: carrega o modelo, aquece com 1 s de silêncio, escreve `{"ready":true}`.
   - Pedido: `{"id":n,"audio":"<ficheiro>","prompt":"...","language":null|"pt"|...}`. Ficheiro float32 little-endian (`<f4`), mono, 16 kHz, em `NSTemporaryDirectory()` (privado do utilizador), escrito antes e nunca alterado depois; a app apaga-o quando o pedido acaba com sucesso, quando o ditado é cancelado, quando é um pedido ao vivo descartado, ou ao desistir (o que se guarda em `falhados/` é o buffer inteiro, ver abaixo). Um `error` não o apaga, porque o reenvio precisa dele.
   - Resposta: `{"id":n,"text":"...","language":"pt","segments":[{"start":s,"end":s,"text":"..."}]}` (tempos relativos ao início do ficheiro), ou `{"id":n,"error":"..."}`. JSON inválido: `{"id":null,"error":"..."}`, e o worker continua.
+  - Frases inventadas em silêncio: segmento de 20 s ou mais, até 3 palavras e sem pico de som (nível máximo ≤ 3× a mediana) não sai na resposta.
   - `np.fromfile(dtype='<f4')` → `mlx_whisper.transcribe(array, initial_prompt=prompt, language=language, condition_on_previous_text=False, path_or_hf_repo="mlx-community/whisper-large-v3-turbo")`. Um pedido de cada vez.
 - Prazos: `ready` em 120 s; resposta em 10 s + duração do áudio. Passou: mata e relança.
 - A app guarda no máximo um pedido ao vivo em curso e um pedido final pendente (o do ditado atual); não há fila. Worker morre ou passa o prazo: relança logo (a partir do 3.º falhanço seguido, espera 5 s entre tentativas); o pedido ao vivo descarta-se, o final reenvia-se no `ready`.
