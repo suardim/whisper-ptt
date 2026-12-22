@@ -110,7 +110,7 @@ final class MeetingRecorder {
                 again.interrupted = true
                 do { try begin(again, waitsForMic: true) } catch { store.log("retomar a reunião \(m.id) falhou: \(error)") }
             } else {
-                Self.finish(m, in: store)
+                DispatchQueue.global().async { [store] in Self.finish(m, in: store) }
             }
         }
         return meeting != nil

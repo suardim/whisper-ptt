@@ -102,7 +102,7 @@ final class Controller {
         if meetings.resume() {
             showMeeting()
         } else if meetings.takeLostSound() {
-            meetingPanel.show(.note("A última reunião ficou sem parte do som", autoHide: false))
+            meetingPanel.show(.note("Uma reunião pode ter ficado sem parte do som", autoHide: false))
         }
         guard worker.hasScript else {
             store.log("worker/transcribe.py em falta no bundle; o worker não arranca")
