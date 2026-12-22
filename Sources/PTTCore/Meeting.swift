@@ -13,7 +13,7 @@ public struct Meeting: Codable, Equatable, Sendable {
     }
 }
 
-public let meetingResumeSeconds = 120.0
+public let meetingResumeSeconds = 130.0
 
 public func resumesMeeting(_ meeting: Meeting, lastSeen: Date, now: Date) -> Bool {
     meeting.state == .recording && now.timeIntervalSince(lastSeen) <= meetingResumeSeconds

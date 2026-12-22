@@ -5,8 +5,8 @@ import Testing
 @Test func meetingResumesOnlyWhenStillRecordingAndRecent() {
     let now = Date(timeIntervalSince1970: 1_000_000)
     var m = Meeting(id: UUID(), startedAt: now.addingTimeInterval(-600), state: .recording)
-    #expect(resumesMeeting(m, lastSeen: now.addingTimeInterval(-120), now: now))
-    #expect(!resumesMeeting(m, lastSeen: now.addingTimeInterval(-121), now: now))
+    #expect(resumesMeeting(m, lastSeen: now.addingTimeInterval(-130), now: now))
+    #expect(!resumesMeeting(m, lastSeen: now.addingTimeInterval(-131), now: now))
     m.state = .recorded
     #expect(!resumesMeeting(m, lastSeen: now, now: now))
 }

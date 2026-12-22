@@ -6,6 +6,7 @@ private struct TrackStatus {
     var lastWrite = Date()
     var lastSound = Date()
     var failure: Error?
+    var missingSeconds = 0.0
 }
 
 private final class MeetingTrack: @unchecked Sendable {
@@ -30,7 +31,11 @@ private final class MeetingTrack: @unchecked Sendable {
             let level = rms(samples)
             do {
                 try handle.write(contentsOf: s16Data(samples))
-                lock.withLock { state.lastWrite = Date() }
+                lock.withLock {
+                    let gap = Date().timeIntervalSince(state.lastWrite)
+                    if gap > 2 { state.missingSeconds += gap }
+                    state.lastWrite = Date()
+                }
             } catch {
                 lock.withLock { state.failure = error }
             }
@@ -41,14 +46,20 @@ private final class MeetingTrack: @unchecked Sendable {
         }
     }
 
-    func close() {
+    func close() -> Bool {
         let done = DispatchSemaphore(value: 0)
         queue.async { [self] in
-            try? handle.synchronize()
-            try? handle.close()
+            do {
+                try handle.synchronize()
+                try handle.close()
+            } catch {
+                lock.withLock { state.failure = error }
+            }
             done.signal()
         }
-        _ = done.wait(timeout: .now() + 3)
+        let closed = done.wait(timeout: .now() + 3) == .success
+        let s = status
+        return closed && s.failure == nil && s.missingSeconds + max(0, Date().timeIntervalSince(s.lastWrite) - 2) < 1
     }
 }
 
@@ -83,14 +94,20 @@ final class MeetingRecorder {
     private func begin(_ m: Meeting, waitsForMic: Bool) throws {
         try store.saveMeeting(m)
         savedAt = Date()
-        let track = try MeetingTrack(store.meetingAudioURL(m.id))
+        let track: MeetingTrack
+        do {
+            track = try MeetingTrack(store.meetingAudioURL(m.id))
+        } catch {
+            if !waitsForMic { store.forgetMeeting(m.id) }
+            throw error
+        }
         self.track = track
         do {
             try startEngine(track)
         } catch {
             store.log("reunião: a captura não arrancou: \(error)")
             guard waitsForMic else {
-                track.close()
+                _ = track.close()
                 self.track = nil
                 store.forgetMeeting(m.id)
                 throw error
@@ -160,8 +177,7 @@ final class MeetingRecorder {
     func stop() -> (meeting: Meeting, complete: Bool)? {
         guard let m = meeting else { return nil }
         stopEngine()
-        track?.close()
-        let complete = track?.status.failure == nil
+        let complete = track?.close() ?? false
         track = nil
         meeting = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
