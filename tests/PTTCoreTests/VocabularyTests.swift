@@ -240,14 +240,15 @@ private func fixing(_ text: String, _ old: String, _ new: String, before: String
     #expect(fixing("rio e MAR", "rio", "mar") == "mar e MAR")
     #expect(fixing("bom dia. Que bom! Dia seguinte. Bom dia", "bom dia", "olá") == "olá. Que bom! Dia seguinte. olá")
     #expect(fixing("boa tarde. A comida estava boa, tarde demais", "boa tarde", "olá") == "olá. A comida estava boa, tarde demais")
-    for word in ["guarda-sol", "guarda\u{2011}sol", "sol.pt", "eu@sol", "#sol", "d'sol", "d’sol", "sol’s"] {
+    for word in ["guarda-sol", "guarda\u{2011}sol", "sol.pt", "eu@sol", "#sol", "d'sol", "d’sol", "sol’s", "https://loja.pt/?q=sol", "https://loja.pt/?sol=1"] {
         #expect(fixing("sol e \(word)", "sol", "lua") == "lua e \(word)")
     }
 }
 
-@Test func correctionDoesNotCutNumbersInHalf() {
-    #expect(fixing("50 euros e 0,50 euros e 50 euros", "50 euros", "60 euros") == "60 euros e 0,50 euros e 60 euros")
-    #expect(fixing("custa mil, custa mil,5 e 'custa mil'", "custa mil", "custa dois") == "custa dois, custa mil,5 e 'custa dois'")
+@Test func correctionWithNumbersChangesTheClickedPlaceOnly() {
+    #expect(fixing("50 euros e 0,50 euros", "50 euros", "60 euros") == "60 euros e 0,50 euros")
+    #expect(fixing("500 euros e 1 500 euros", "500 euros", "600 euros") == "600 euros e 1 500 euros")
+    #expect(fixing("custa mil 5 e custa mil 5 000", "custa mil 5", "custa mil 6") == "custa mil 6 e custa mil 5 000")
     #expect(fixing("um sol, sol,sol", "sol", "mar", before: "um ") == "um mar, mar,mar")
 }
 

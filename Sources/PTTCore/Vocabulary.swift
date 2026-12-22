@@ -164,12 +164,13 @@ public func correctEverywhere(_ text: String, before: String, old: String, new: 
     let find = { (phrase: String) -> [NSRange] in
         let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:[ \\t]+|\\n)")
         let glue = "\\p{L}\\p{N}\\p{M}\\p{Pd}_@/"
-        let whole = try? NSRegularExpression(pattern: "(?<![\(glue)#.])(?<!\\p{N},)(?<![\\p{L}\\p{N}]['’])(?=(\(body))(?![\(glue)]|[.'’][\\p{L}\\p{N}]|,\\p{N}))", options: .caseInsensitive)
+        let whole = try? NSRegularExpression(pattern: "(?<![\(glue)#.=&?%+~])(?<![\\p{L}\\p{N}]['’])(?=(\(body))(?![\(glue)]|[=&]|[.'’][\\p{L}\\p{N}]))", options: .caseInsensitive)
         return whole?.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { $0.range(at: 1) } ?? []
     }
     let overlaps = { (a: NSRange, b: NSRange) in NSIntersectionRange(a, b).length > 0 }
     var changes = [clicked]
-    if letters(old) >= 3, !content(fix).isEmpty, content(old) != content(fix) {
+    let numeric = content(old).first?.isNumber == true || content(old).last?.isNumber == true
+    if letters(old) >= 3, !numeric, !content(fix).isEmpty, content(old) != content(fix) {
         let right = old.lowercased() == fix.lowercased() ? [] : find(fix)
         for r in find(old) where !changes.contains(where: { overlaps($0, r) }) && !right.contains(where: { overlaps($0, r) }) {
             changes.append(r)
