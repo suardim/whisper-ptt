@@ -111,7 +111,7 @@ final class Controller {
     }
 
     func stop() {
-        meetings.stop()
+        if meetings.stop()?.complete == false { store.log("reunião fechada ao sair com som em falta") }
         recorder.stop()
         recorder.flush()
         worker.stop()

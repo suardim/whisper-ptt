@@ -3,10 +3,11 @@ import PTTCore
 
 private struct TrackStatus {
     var level: Float = 0
+    var lastHeard = Date()
     var lastWrite = Date()
     var lastSound = Date()
     var failure: Error?
-    var missingSeconds = 0.0
+    var missing = false
 }
 
 private final class MeetingTrack: @unchecked Sendable {
@@ -27,15 +28,15 @@ private final class MeetingTrack: @unchecked Sendable {
 
     func add(_ samples: [Float]) {
         guard !samples.isEmpty else { return }
+        lock.withLock {
+            if Date().timeIntervalSince(state.lastHeard) > 2 { state.missing = true }
+            state.lastHeard = Date()
+        }
         queue.async { [self] in
             let level = rms(samples)
             do {
                 try handle.write(contentsOf: s16Data(samples))
-                lock.withLock {
-                    let gap = Date().timeIntervalSince(state.lastWrite)
-                    if gap > 2 { state.missingSeconds += gap }
-                    state.lastWrite = Date()
-                }
+                lock.withLock { state.lastWrite = Date() }
             } catch {
                 lock.withLock { state.failure = error }
             }
@@ -47,6 +48,7 @@ private final class MeetingTrack: @unchecked Sendable {
     }
 
     func close() -> Bool {
+        let heard = Date().timeIntervalSince(status.lastHeard) < 2
         let done = DispatchSemaphore(value: 0)
         queue.async { [self] in
             do {
@@ -59,7 +61,7 @@ private final class MeetingTrack: @unchecked Sendable {
         }
         let closed = done.wait(timeout: .now() + 3) == .success
         let s = status
-        return closed && s.failure == nil && s.missingSeconds + max(0, Date().timeIntervalSince(s.lastWrite) - 2) < 1
+        return closed && s.failure == nil && !s.missing && heard
     }
 }
 
@@ -136,8 +138,8 @@ final class MeetingRecorder {
             throw error
         }
         self.engine = engine
-        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.restart("o microfone mudou") }
+        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.restart("o microfone mudou") } }
         }
     }
 
@@ -166,9 +168,11 @@ final class MeetingRecorder {
     }
 
     private func problem(_ s: TrackStatus, _ now: Date) -> String? {
-        if now.timeIntervalSince(s.lastWrite) > 3, now.timeIntervalSince(startedEngineAt) > 3 { restart("sem áudio há 3 s") }
+        let deaf = now.timeIntervalSince(s.lastHeard) > 3
+        if deaf, now.timeIntervalSince(startedEngineAt) > 3 { restart("sem áudio há 3 s") }
         if let f = s.failure { return "Perdeu-se som ao gravar: \(f.localizedDescription)" }
-        if now.timeIntervalSince(s.lastWrite) > 3 { return "Sem microfone. A tentar de novo…" }
+        if deaf { return "Sem microfone. A tentar de novo…" }
+        if now.timeIntervalSince(s.lastWrite) > 3 { return "O disco não responde" }
         if now.timeIntervalSince(s.lastSound) > 5 { return "O microfone está mudo" }
         return nil
     }
