@@ -228,6 +228,8 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     #expect(correctEverywhere("o any, h, any\ne o Any H Any.", old: "Any H Any", new: " n8n ") == "o n8n\ne o n8n.")
     #expect(correctEverywhere("base e base", old: "base", new: "base azul") == "base azul e base azul")
     #expect(correctEverywhere("rio e Rio", old: "rio", new: "Rio") == "Rio e Rio")
+    #expect(correctEverywhere("base e base azul", old: "base", new: "base azul") == "base azul e base azul")
+    #expect(correctEverywhere("azul e base azul", old: "azul", new: "base azul") == "base azul e base azul")
 }
 @Test func correctionStaysLocalForPunctuationEmptyOrNoMatch() {
     #expect(correctEverywhere("mar e mar", old: "mar", new: "mar,") == nil)
@@ -235,4 +237,6 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     #expect(correctEverywhere("mar e mar", old: "mar", new: "  ") == nil)
     #expect(correctEverywhere("mar e mar", old: "mar", new: "...") == nil)
     #expect(correctEverywhere("mar e mar", old: "sol", new: "rio") == nil)
+    #expect(correctEverywhere("a e b", old: "a => b", new: "rio") == nil)
+    #expect(correctEverywhere("mar e mar", old: "mar", new: "a => b") == nil)
 }
