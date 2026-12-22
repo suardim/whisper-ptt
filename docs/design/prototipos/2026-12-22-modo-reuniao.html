@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt"><head><meta charset="utf-8"><title>Modo reunião</title><style>
+body{margin:0;font-family:var(--font-sans,-apple-system,system-ui,sans-serif);color:var(--foreground,#171717);background:var(--background,#fff);font-size:13px;line-height:1.45}
+.page{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:24px 16px}
+.wide{grid-column:1/-1}
+h2{font-size:13px;font-weight:600;margin:0 0 8px}
+.note{font-size:12px;color:var(--muted-foreground,#666);margin:8px 0 0}
+.desk{position:relative;box-sizing:border-box;padding:16px;border-radius:var(--radius,10px);background:linear-gradient(160deg,#1c1c22,#0b0b0e);color:#f2f2f5}
+.short{height:330px}
+.mb{position:absolute;inset:0 0 auto 0;height:24px;padding:0 12px;box-sizing:border-box;display:flex;justify-content:flex-end;align-items:center;background:rgba(0,0,0,.35);border-radius:var(--radius,10px) var(--radius,10px) 0 0}
+.mb svg{width:13px;height:13px}
+.menu{position:absolute;top:28px;right:12px;width:232px;background:#2b2b30;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:5px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.menu div{padding:3px 10px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu .off{color:#a1a1aa}
+.menu .on{background:#0a64d6;color:#fff}
+.menu hr{border:0;border-top:1px solid rgba(255,255,255,.12);margin:5px 10px}
+.pill{position:absolute;left:16px;right:16px;bottom:16px;background:rgba(30,30,34,.96);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 12px}
+.top{display:flex;align-items:center;gap:8px;font-size:12px;color:#c4c4cc}
+.dot{width:8px;height:8px;border-radius:50%;background:#ff453a;flex:none}
+.sp{flex:1}
+.pbtn{border-radius:5px;background:rgba(255,255,255,.12);color:#f2f2f5;padding:1px 8px;font-size:12px}
+.src{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;margin-top:8px}
+.lv{display:flex;gap:3px;align-items:center;height:12px}
+.lv i{width:3px;background:#30d158;border-radius:2px}
+.lv i.z{background:#6b6b73;height:3px!important}
+.win{background:#fff;color:#1d1d1f;border-radius:10px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.bar{display:flex;align-items:center;gap:6px;padding:9px 12px;background:#f3f3f5;border-bottom:1px solid #dcdce0;font-weight:600}
+.bar b{width:11px;height:11px;border-radius:50%;background:#c9c9ce}
+.bar span{margin-left:8px}
+.in{padding:16px}
+.who{display:grid;grid-template-columns:32px minmax(0,1fr) minmax(0,220px);gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #e6e6ea}
+.play{width:28px;height:28px;border-radius:50%;background:#e9e9ed;display:grid;place-items:center}
+.play svg{width:11px;height:11px}
+.q{color:#5c5c63;font-size:12px}
+.field{border:1px solid #b9b9c0;border-radius:6px;padding:5px 8px;background:#fff}
+.field.f{border-color:#0a64d6;outline:3px solid rgba(10,100,214,.22)}
+.ok{color:#1d1d1f}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid #c4c4ca;border-radius:6px;padding:4px 12px;background:#fff;white-space:nowrap}
+.btn.p{background:#0a64d6;border-color:#0a64d6;color:#fff}
+.box{width:14px;height:14px;border-radius:3px;background:#0a64d6;display:grid;place-items:center;flex:none}
+.box svg{width:10px;height:10px}
+.split{display:grid;grid-template-columns:172px minmax(0,1fr)}
+.side{background:#f3f3f5;border-right:1px solid #dcdce0;padding:8px}
+.side div{padding:7px 8px;border-radius:6px}
+.side small{display:block;font-size:12px;color:#5c5c63}
+.side .sel{background:#dcdce2}
+h3{font-size:17px;margin:0}
+h4{font-size:13px;margin:16px 0 4px}
+p{margin:0}
+ul{margin:0;padding-left:18px}
+table{width:100%;border-collapse:collapse}
+td{padding:6px 8px 6px 0;border-bottom:1px solid #e6e6ea;vertical-align:top}
+td:last-child{text-align:right;color:#5c5c63;padding-right:0;white-space:nowrap}
+.say{display:grid;grid-template-columns:44px 56px minmax(0,1fr);gap:4px 8px}
+.say span{color:#5c5c63}
+@media(max-width:520px){.split{grid-template-columns:1fr}.side{display:none}.who{grid-template-columns:32px minmax(0,1fr)}.who>:nth-child(3){grid-column:2}}
+</style></head><body><div class="page">
+
+<section><h2>1 · Começar</h2><div class="desk short">
+<div class="mb"><svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.6"><rect x="5.5" y="1" width="5" height="8.5" rx="2.5" fill="#fff"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15"/></svg></div>
+<div class="menu"><div class="off">Pronto</div><div class="off">Último: Marca a reunião para…</div><hr><div class="on">Gravar reunião</div><div>Ver reuniões…</div><hr><div>Auto-Type</div><hr><div>Abrir dicionário…</div><div>Abrir histórico…</div><div>Abrir pasta de dados…</div><hr><div>Sair</div></div>
+</div><p class="note">Duas linhas novas no menu que já tens.</p></section>
+
+<section><h2>2 · A gravar</h2><div class="desk short"><div class="mb"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="#ff453a"/></svg></div>
+<div class="pill"><div class="top"><span class="dot"></span>Reunião · 12:04<span class="sp"></span><span class="pbtn">Acabar</span></div>
+<div class="src"><span>Tu</span><span class="lv"><i style="height:4px"></i><i style="height:9px"></i><i style="height:12px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:5px"></i><i class="z"></i><i class="z"></i></span>
+<span>Os outros</span><span class="lv"><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i></span></div></div></div>
+<p class="note">As barras mostram que os dois lados estão a ser ouvidos.</p></section>
+
+<section class="wide"><h2>3 · Quem falou? (no fim, quando há uma voz nova)</h2><div class="desk"><div class="win"><div class="bar"><b></b><b></b><b></b><span>Quem falou?</span></div><div class="in">
+<div class="who"><span class="play"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="#1d1d1f"/></svg></span><div><div>“O orçamento está quase pronto, faltam os valores do vídeo.”</div><div class="q">Voz nova · falou 9 min</div></div><div class="field f">Joana</div></div>
+<div class="who"><span class="play"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="#1d1d1f"/></svg></span><div><div>“Da minha parte, o site fica pronto na sexta.”</div><div class="q">Reconhecida de outra reunião · falou 4 min · <u>Esquecer voz</u></div></div><div class="field">Rui</div></div>
+<div class="row" style="margin-top:16px"><span class="box"><svg viewBox="0 0 10 10" fill="none" stroke="#fff" stroke-width="1.8"><path d="M2 5l2 2 4-4"/></svg></span>Lembrar estas vozes neste Mac<span class="sp"></span><span class="btn">Agora não</span><span class="btn p">Guardar nomes</span></div>
+</div></div></div><p class="note">Ouves um excerto e escreves o nome. Se ela se enganar numa voz conhecida, corriges aqui.</p></section>
+
+<section class="wide"><h2>4 · A reunião</h2><div class="desk"><div class="win"><div class="bar"><b></b><b></b><b></b><span>Reuniões</span></div><div class="split">
+<div class="side"><div class="sel">Campanha de janeiro<small>Hoje, 15:00 · 32 min</small></div><div>Site novo<small>Ontem, 11:30 · 48 min</small></div><div>Ponto da semana<small>18 dez · 21 min</small></div></div>
+<div class="in"><div class="row"><h3>Campanha de janeiro</h3><span class="sp"></span><span class="btn">Copiar resumo</span><span class="btn">Refazer com o Claude…</span></div>
+<p class="q" style="margin-top:4px">Tu, Joana e Rui · Resumo do Qwen, feito neste Mac. Confirma antes de enviar.</p>
+<h4>Resumo</h4><p>O orçamento da campanha fica fechado esta semana. O site segue para o cliente antes do lançamento.</p>
+<h4>Decisões</h4><ul><li>Apresentar a campanha ao cliente na segunda.</li></ul>
+<h4>Tarefas</h4><table><tr><td>Joana</td><td>Enviar o orçamento com os valores do vídeo</td><td>quinta</td></tr><tr><td>Rui</td><td>Acabar o formulário de contacto</td><td>sexta</td></tr><tr><td>Tu</td><td>Marcar a apresentação com o cliente</td><td>segunda</td></tr></table>
+<h4>Conversa</h4><div class="say"><span>0:08</span><b>Tu</b><div>Hoje quero fechar o orçamento da campanha.</div><span>0:15</span><b>Joana</b><div>Está quase pronto, faltam os valores do vídeo.</div><span>0:31</span><b>Rui</b><div>Da minha parte, o site fica pronto na sexta.</div></div>
+</div></div></div></div><p class="note">“Refazer com o Claude…” pergunta sempre antes, porque o texto da reunião sai do Mac.</p></section>
+</div></body></html>
