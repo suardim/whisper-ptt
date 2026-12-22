@@ -3,12 +3,14 @@ import AppKit
 @MainActor
 final class StatusMenu: NSObject {
     var onRetry: () -> Void = {}
+    var onMeeting: () -> Void = {}
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let statusLine = NSMenuItem(title: "A preparar o modelo…", action: nil, keyEquivalent: "")
     private let lastLine = NSMenuItem(title: "Último: (nada ainda)", action: #selector(copyLast), keyEquivalent: "")
     private var lastText = ""
     private let autoTypeItem = NSMenuItem(title: "Auto-Type", action: #selector(toggleAutoType), keyEquivalent: "")
     private let retryItem = NSMenuItem(title: "Tentar guardar o ditado de novo", action: #selector(retry), keyEquivalent: "")
+    private let meetingItem = NSMenuItem(title: "Gravar reunião", action: #selector(meeting), keyEquivalent: "")
     private var permissionItems: [NSMenuItem] = []
     private let menu = NSMenu()
     private let store: Store
@@ -30,6 +32,7 @@ final class StatusMenu: NSObject {
         autoTypeItem.state = Self.autoType ? .on : .off
         menu.items = [
             statusLine, lastLine, retryItem, .separator(),
+            meetingItem, .separator(),
             autoTypeItem, .separator(),
             action("Abrir dicionário…", #selector(openVocabulary)),
             action("Abrir histórico…", #selector(openHistory)),
@@ -54,6 +57,8 @@ final class StatusMenu: NSObject {
         NSPasteboard.general.setString(lastText, forType: .string)
     }
 
+    func setMeeting(_ recording: Bool) { meetingItem.title = recording ? "Acabar reunião" : "Gravar reunião" }
+
     func setRetry(_ visible: Bool) { retryItem.isHidden = !visible }
 
     func setMissing(_ missing: [Permission]) {
@@ -77,6 +82,8 @@ final class StatusMenu: NSObject {
         UserDefaults.standard.set(!Self.autoType, forKey: "autoType")
         autoTypeItem.state = Self.autoType ? .on : .off
     }
+
+    @objc private func meeting() { onMeeting() }
 
     @objc private func retry() { onRetry() }
 

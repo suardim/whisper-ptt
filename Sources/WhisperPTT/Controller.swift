@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import PTTCore
 
@@ -36,6 +37,9 @@ final class Controller {
     private let tap = KeyTap()
     private let menu: StatusMenu
     private let panel = Panel()
+    private let meetingPanel = Panel(onTop: true)
+    private let meetings: MeetingRecorder
+    private var meetingTimer: Timer?
     private var d: Dictation?
     private var key = Key.command
     private var refinement = Refinement()
@@ -64,6 +68,7 @@ final class Controller {
     init(script: String?) {
         worker = Worker(script: script, stderrFD: store.appendFD(store.logURL), log: store.log)
         menu = StatusMenu(store: store)
+        meetings = MeetingRecorder(store: store)
         worker.onReady = { [unowned self] in workerReady() }
         worker.onMessage = { [unowned self] in received($0) }
         worker.onExit = { [unowned self] in workerExited() }
@@ -74,10 +79,12 @@ final class Controller {
         tap.onEscape = { [unowned self] in escape() }
         tap.onLock = { [unowned self] in lock() }
         tap.isLocked = { [unowned self] in session.locked }
-        tap.overPanel = { [unowned self] in panel.contains(NSEvent.mouseLocation) }
+        tap.overPanel = { [unowned self] in panel.contains(NSEvent.mouseLocation) || meetingPanel.contains(NSEvent.mouseLocation) }
         panel.onLock = { [unowned self] in lock() }
         panel.onStop = { [unowned self] in stopLocked() }
         menu.onRetry = { [unowned self] in retrySave() }
+        menu.onMeeting = { [unowned self] in toggleMeeting() }
+        meetingPanel.onStop = { [unowned self] in stopMeeting() }
         panel.onExpire = { [unowned self] in session.handle(.dismiss) }
         panel.onWord = { [unowned self] in beginEdit($0, $1) }
         panel.onCommit = { [unowned self] in commitEdit($0, $1, $2) }
@@ -92,6 +99,7 @@ final class Controller {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.refreshPermissions() }
         }
+        if meetings.resume() { showMeeting() }
         guard worker.hasScript else {
             store.log("worker/transcribe.py em falta no bundle; o worker não arranca")
             menu.setStatus("Erro: falta o worker na app — reinstala")
@@ -103,6 +111,7 @@ final class Controller {
     }
 
     func stop() {
+        meetings.stop()
         recorder.stop()
         recorder.flush()
         worker.stop()
@@ -117,6 +126,48 @@ final class Controller {
             guard saveOnExit(id, u.audio) else { continue }
             if let file = u.file { delete(file) }
         }
+    }
+
+    private func toggleMeeting() {
+        guard meetings.meeting == nil else { return stopMeeting() }
+        guard Permission.microphone.granted else {
+            Permission.microphone.request()
+            return meetingPanel.show(.note("Falta a permissão do microfone"))
+        }
+        guard store.freeBytes > 1_000_000_000 else { return meetingPanel.show(.note("Falta espaço no disco")) }
+        do {
+            try meetings.start()
+            play("Tink")
+            showMeeting()
+        } catch {
+            store.log("reunião não arrancou: \(error)")
+            meetingPanel.show(.note("Não consegui gravar a reunião"))
+        }
+    }
+
+    private func showMeeting() {
+        menu.setMeeting(true)
+        meetingPanel.show(meetingState())
+        meetingTimer?.invalidate()
+        meetingTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+            MainActor.assumeIsolated { if self.meetings.meeting != nil { self.meetingPanel.redraw(self.meetingState()) } }
+        }
+    }
+
+    private func meetingState() -> PanelState {
+        let since = meetings.meeting?.startedAt ?? Date()
+        let problem = meetings.problem()
+        let mic = AVCaptureDevice.default(for: .audio)?.localizedName ?? ""
+        return .meeting(since: since, right: "\(mic)  \(levelBars(meetings.level))", problem: problem)
+    }
+
+    private func stopMeeting() {
+        meetingTimer?.invalidate()
+        meetingTimer = nil
+        guard let m = meetings.stop() else { return }
+        menu.setMeeting(false)
+        play("Pop")
+        meetingPanel.show(.note("Reunião guardada · \(Int(store.meetingSeconds(m.id) / 60)) min"))
     }
 
     private func saveOnExit(_ id: UUID, _ audio: [Float]) -> Bool {

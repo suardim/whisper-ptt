@@ -99,6 +99,37 @@ struct Store {
         return false
     }
 
+    private var meetingsDir: URL { dir.appendingPathComponent("reunioes") }
+    private func meetingDir(_ id: UUID) -> URL { meetingsDir.appendingPathComponent(id.uuidString) }
+    func meetingAudioURL(_ id: UUID) -> URL { meetingDir(id).appendingPathComponent("mic.s16") }
+    func meetingSeconds(_ id: UUID) -> Double {
+        let size = (try? FileManager.default.attributesOfItem(atPath: meetingAudioURL(id).path)[.size] as? Int) ?? 0
+        return Double(size / 2) / Double(sampleRate)
+    }
+
+    var freeBytes: Int64 {
+        (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
+    }
+
+    func saveMeeting(_ m: Meeting) throws {
+        try Self.privateDirectory(meetingsDir)
+        try Self.privateDirectory(meetingDir(m.id))
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let file = meetingDir(m.id).appendingPathComponent("meeting.json")
+        try encoder.encode(m).write(to: file, options: .atomic)
+        chmod(file.path, 0o600)
+    }
+
+    func meetings() -> [Meeting] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let folders = (try? FileManager.default.contentsOfDirectory(at: meetingsDir, includingPropertiesForKeys: nil)) ?? []
+        return folders.compactMap { f in
+            (try? Data(contentsOf: f.appendingPathComponent("meeting.json"))).flatMap { try? decoder.decode(Meeting.self, from: $0) }
+        }.sorted { $0.startedAt > $1.startedAt }
+    }
+
     func saveFailed(_ id: UUID, _ audio: [Float], in folder: URL? = nil) throws {
         try saveFailed(id, f32Data(audio), ext: "f32", in: folder)
     }
