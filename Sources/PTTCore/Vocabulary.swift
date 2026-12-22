@@ -149,19 +149,33 @@ public func wordRange(in text: String, at index: Int) -> NSRange? {
     return NSRange(location: lo + inner.location, length: inner.length)
 }
 
-public func correctEverywhere(_ text: String, old: String, new: String) -> String? {
-    let word = old.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+public func correctEverywhere(_ text: String, before: String, old: String, new: String) -> String? {
+    let ns = text as NSString
+    let isSpace = { (u: unichar) in Unicode.Scalar(u).map(CharacterSet.whitespacesAndNewlines.contains) ?? false }
+    let solid = { (s: String) in s.utf16.filter { !isSpace($0) } }
+    let places = (0..<ns.length).filter { !isSpace(ns.character(at: $0)) }
+    let start = solid(before).count, count = solid(old).count
+    guard count > 0, start + count <= places.count else { return nil }
+    let clicked = NSRange(location: places[start], length: places[start + count - 1] + 1 - places[start])
+    guard solid(ns.substring(to: clicked.location)) == solid(before), solid(ns.substring(with: clicked)) == solid(old) else { return nil }
+
     let fix = new.trimmingCharacters(in: .whitespacesAndNewlines)
     let content = { (s: String) in s.filter { $0.isLetter || $0.isNumber } }
-    guard letters(word) >= 3, !content(fix).isEmpty, content(word) != content(fix) else { return nil }
     let find = { (phrase: String) -> [NSRange] in
-        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:[ \\t,]+|\\n)")
-        let whole = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_-])\(body)(?![\\p{L}\\p{N}_-])", options: .caseInsensitive)
-        return whole?.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range) ?? []
+        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:[ \\t]+|\\n)")
+        let glue = "\\p{L}\\p{N}\\p{M}\\p{Pd}_@/"
+        let whole = try? NSRegularExpression(pattern: "(?<![\(glue)#.])(?=(\(body))(?![\(glue)]|\\.[\\p{L}\\p{N}]))", options: .caseInsensitive)
+        return whole?.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { $0.range(at: 1) } ?? []
     }
-    let wrong = find(word), right = word.lowercased() == fix.lowercased() ? [] : find(fix)
-    guard !wrong.contains(where: { w in right.contains { NSIntersectionRange($0, w).length > 0 } }) else { return nil }
+    let overlaps = { (a: NSRange, b: NSRange) in NSIntersectionRange(a, b).length > 0 }
+    var changes = [clicked]
+    if letters(old) >= 3, !content(fix).isEmpty, content(old) != content(fix) {
+        let right = old.lowercased() == fix.lowercased() ? [] : find(fix)
+        for r in find(old) where !changes.contains(where: { overlaps($0, r) }) && !right.contains(where: { overlaps($0, r) }) {
+            changes.append(r)
+        }
+    }
     let out = NSMutableString(string: text)
-    for r in wrong.reversed() { out.replaceCharacters(in: r, with: fix) }
-    return out as String == text ? nil : out as String
+    for r in changes.sorted(by: { $0.location > $1.location }) { out.replaceCharacters(in: r, with: fix) }
+    return out as String
 }
