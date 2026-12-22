@@ -223,3 +223,16 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     var w = Vocabulary(parsing: "")
     #expect(w.learn("alpha=>beta", "Gamma") == nil)
 }
+@Test func correctionSpreadsToEveryWholeWordOccurrence() {
+    #expect(correctEverywhere("Sol no girassol, sol e SOL.", old: "sol", new: "mar") == "mar no girassol, mar e mar.")
+    #expect(correctEverywhere("o any, h, any\ne o Any H Any.", old: "Any H Any", new: " n8n ") == "o n8n\ne o n8n.")
+    #expect(correctEverywhere("base e base", old: "base", new: "base azul") == "base azul e base azul")
+    #expect(correctEverywhere("rio e Rio", old: "rio", new: "Rio") == "Rio e Rio")
+}
+@Test func correctionStaysLocalForPunctuationEmptyOrNoMatch() {
+    #expect(correctEverywhere("mar e mar", old: "mar", new: "mar,") == nil)
+    #expect(correctEverywhere("um, dois e um, dois", old: "um, dois", new: "um dois") == nil)
+    #expect(correctEverywhere("mar e mar", old: "mar", new: "  ") == nil)
+    #expect(correctEverywhere("mar e mar", old: "mar", new: "...") == nil)
+    #expect(correctEverywhere("mar e mar", old: "sol", new: "rio") == nil)
+}

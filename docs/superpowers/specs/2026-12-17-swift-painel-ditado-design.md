@@ -139,7 +139,7 @@ finalizing/refining/pasting/editing --press--> ignorado
 - Fiel ao protótipo: material HUD escuro, cores do sistema (`systemRed` a gravar, `systemOrange` Qwen, `systemGreen` colado, accent a editar). Movimento só por opacidade; com `accessibilityReduceMotion`, nenhum.
 
 **Aprender (`Vocabulary.learn(word, replacement)`)**
-- Edita-se uma palavra clicada (como no protótipo); `replacement` pode ter várias palavras. Tira-se a pontuação da palavra clicada.
+- Edita-se uma palavra clicada (como no protótipo); `replacement` pode ter várias palavras. Tira-se a pontuação da palavra clicada. No texto do painel, a correção muda de uma vez todas as ocorrências iguais (palavra ou trecho inteiro, sem distinguir maiúsculas), mesmo sem regra a aprender; se só mudou pontuação ou ficou vazia, muda só a clicada.
 - Termo: `replacement` entra se tiver ≥4 letras e ainda não existir (sem distinguir maiúsculas).
 - Regra `word => replacement`: só se `word` tiver ≥4 letras e for diferente sem contar maiúsculas (porquê: regras em palavras curtas, como "na"→"no", estragam outras frases). Já existe igual: nada. Existe `word => X` aprendida: passa a `replacement`. Existe `replacement => word` aprendida: é apagada (evita regras que se anulam); uma manual fica, e a aprendida ganha-lhe.
 - Nada a aprender (curto ou igual): `nil`, sem "Aprendi".

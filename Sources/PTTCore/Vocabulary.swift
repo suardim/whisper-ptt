@@ -148,3 +148,11 @@ public func wordRange(in text: String, at index: Int) -> NSRange? {
     let inner = NSRange(r, in: token)
     return NSRange(location: lo + inner.location, length: inner.length)
 }
+
+public func correctEverywhere(_ text: String, old: String, new: String) -> String? {
+    let word = phraseWords(old), replacement = phraseWords(new)
+    guard !word.isEmpty, !replacement.isEmpty, word != replacement else { return nil }
+    let rule = "\(word.joined(separator: " ")) => \(new.trimmingCharacters(in: .whitespacesAndNewlines))"
+    let out = Vocabulary(parsing: rule).apply(text)
+    return out == text ? nil : out
+}

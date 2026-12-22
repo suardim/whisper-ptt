@@ -518,7 +518,7 @@ final class Controller {
         guard endEdit() else { return }
         if let p = pasted, full != p.text {
             let parts = p.text.components(separatedBy: old)
-            let fixed = parts.count == 2 ? parts.joined(separator: new) : full
+            let fixed = correctEverywhere(p.text, old: old, new: new) ?? (parts.count == 2 ? parts.joined(separator: new) : full)
             pasted?.text = fixed
             pasted?.marked = []
             _ = copyToClipboard(fixed)
