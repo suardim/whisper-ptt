@@ -7,6 +7,17 @@ import numpy as np
 REPO = "mlx-community/whisper-large-v3-turbo"
 
 
+def invented(segment, audio):
+    if segment["end"] - segment["start"] < 20 or len(segment["text"].split()) > 3:
+        return False
+    heard = audio[int(segment["start"] * 16000):int(segment["end"] * 16000)]
+    frames = heard[:len(heard) // 1600 * 1600].reshape(-1, 1600)
+    if not len(frames):
+        return True
+    level = np.sqrt((frames ** 2).mean(axis=1))
+    return bool(level.max() <= 3 * np.median(level))
+
+
 def transcribe(audio, prompt=None, language=None, fast=False):
     seconds = min(len(audio) / 16000, 30)
     options = {"temperature": 0.0} if fast else {}
@@ -19,12 +30,13 @@ def transcribe(audio, prompt=None, language=None, fast=False):
         sample_len=min(224, int(32 + 10 * seconds)),
         **options,
     )
+    spoken = [s for s in r["segments"] if not invented(s, audio)]
     return {
-        "text": r["text"].strip(),
+        "text": "".join(s["text"] for s in spoken).strip(),
         "language": r.get("language"),
         "segments": [
             {"start": s["start"], "end": s["end"], "text": s["text"].strip()}
-            for s in r["segments"]
+            for s in spoken
         ],
     }
 

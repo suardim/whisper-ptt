@@ -53,5 +53,29 @@ class WorkerProtocol(unittest.TestCase):
             self.assertEqual(p.wait(timeout=30), 0)
 
 
+class InventedText(unittest.TestCase):
+    def test_drops_only_short_text_over_flat_sound(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(WORKER)))
+        import transcribe as worker
+
+        audio = np.random.default_rng(0).normal(0, 0.0008, 150 * 16000).astype("<f4")
+        audio[118 * 16000:119 * 16000] *= 100
+        segments = [
+            {"start": 0.0, "end": 19.9, "text": " Bom dia."},
+            {"start": 30.0, "end": 60.0, "text": " E aí"},
+            {"start": 60.0, "end": 90.0, "text": " Uma frase dita devagar."},
+            {"start": 90.0, "end": 119.0, "text": " Pode avançar."},
+            {"start": 160.0, "end": 190.0, "text": " E aí"},
+        ]
+        original = worker.mlx_whisper.transcribe
+        worker.mlx_whisper.transcribe = lambda *a, **k: {"text": "x", "language": "pt", "segments": segments}
+        try:
+            r = worker.transcribe(audio)
+        finally:
+            worker.mlx_whisper.transcribe = original
+        self.assertEqual(r["text"], "Bom dia. Uma frase dita devagar. Pode avançar.")
+        self.assertEqual([s["end"] for s in r["segments"]], [19.9, 90.0, 119.0])
+
+
 if __name__ == "__main__":
     unittest.main()
