@@ -228,19 +228,27 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     #expect(correctEverywhere("o any, h, any\ne o Any H Any.", old: "Any H Any", new: " n8n ") == "o n8n\ne o n8n.")
     #expect(correctEverywhere("base e base", old: "base", new: "base azul") == "base azul e base azul")
     #expect(correctEverywhere("rio e Rio", old: "rio", new: "Rio") == "Rio e Rio")
-    #expect(correctEverywhere("base e base azul", old: "base", new: "base azul") == "base azul e base azul")
-    #expect(correctEverywhere("azul e base azul", old: "azul", new: "base azul") == "base azul e base azul")
 }
 @Test func correctionLeavesTheRestOfTheTextAlone() {
     #expect(correctEverywhere("rio e MAR", old: "rio", new: "mar") == "mar e MAR")
     #expect(correctEverywhere("Que bom! Dia seguinte. Bom dia", old: "bom dia", new: "olá") == "Que bom! Dia seguinte. olá")
-    #expect(correctEverywhere("base e #base azul", old: "base", new: "#base azul") == "#base azul e #base azul")
+    #expect(correctEverywhere("bom\n\nDia e bom dia", old: "bom dia", new: "olá") == "bom\n\nDia e olá")
+    #expect(correctEverywhere("sol e guarda-sol", old: "sol", new: "lua") == "lua e guarda-sol")
     #expect(correctEverywhere("sol e sol", old: "sol", new: "$0 \\1 mar") == "$0 \\1 mar e $0 \\1 mar")
     #expect(correctEverywhere("o sol\n\ne o sol", old: "sol", new: "mar") == "o mar\n\ne o mar")
 }
 @Test func correctionStaysLocalForPunctuationEmptyOrNoMatch() {
     #expect(correctEverywhere("bem-estar e bem-estar", old: "bem-estar", new: "bem estar") == nil)
+}
+@Test func correctionStaysLocalWhenTheRightFormOverlapsTheWrongOne() {
     #expect(correctEverywhere("A base azul.", old: "base", new: "base azul") == nil)
+    #expect(correctEverywhere("base azul e base", old: "base", new: "base azul") == nil)
+    #expect(correctEverywhere("base e Base azul", old: "base", new: "base azul") == nil)
+    #expect(correctEverywhere("azul e base azul", old: "azul", new: "base azul") == nil)
+    #expect(correctEverywhere("base e #base azul", old: "base", new: "#base azul") == nil)
+    #expect(correctEverywhere("dia bom e bom dia bom", old: "dia bom", new: "bom dia") == nil)
+}
+@Test func correctionStaysLocalWhenNothingMatches() {
     #expect(correctEverywhere("isto e aquilo e tudo", old: "e", new: "é") == nil)
     #expect(correctEverywhere("na mesa na sala", old: "na", new: "no") == nil)
     #expect(correctEverywhere("mar e mar", old: "mar", new: "mar,") == nil)

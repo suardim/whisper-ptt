@@ -154,15 +154,14 @@ public func correctEverywhere(_ text: String, old: String, new: String) -> Strin
     let fix = new.trimmingCharacters(in: .whitespacesAndNewlines)
     let content = { (s: String) in s.filter { $0.isLetter || $0.isNumber } }
     guard letters(word) >= 3, !content(fix).isEmpty, content(word) != content(fix) else { return nil }
-    let find = { (phrase: String, options: NSRegularExpression.Options) -> [NSRange] in
-        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[\\s,]+")
-        let whole = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_])\(body)(?![\\p{L}\\p{N}_])", options: options)
+    let find = { (phrase: String) -> [NSRange] in
+        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:[ \\t,]+|\\n)")
+        let whole = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_-])\(body)(?![\\p{L}\\p{N}_-])", options: .caseInsensitive)
         return whole?.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range) ?? []
     }
-    let right = find(fix, [])
+    let wrong = find(word), right = word.lowercased() == fix.lowercased() ? [] : find(fix)
+    guard !wrong.contains(where: { w in right.contains { NSIntersectionRange($0, w).length > 0 } }) else { return nil }
     let out = NSMutableString(string: text)
-    for r in find(word, .caseInsensitive).reversed() where !right.contains(where: { NSIntersectionRange($0, r).length == r.length }) {
-        out.replaceCharacters(in: r, with: fix)
-    }
+    for r in wrong.reversed() { out.replaceCharacters(in: r, with: fix) }
     return out as String == text ? nil : out as String
 }
