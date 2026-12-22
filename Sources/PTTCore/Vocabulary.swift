@@ -151,7 +151,7 @@ public func wordRange(in text: String, at index: Int) -> NSRange? {
 
 public func correctEverywhere(_ text: String, old: String, new: String) -> String? {
     let word = phraseWords(old), replacement = phraseWords(new)
-    guard !word.isEmpty, !replacement.isEmpty, word != replacement, !old.contains("=>"), !new.contains("=>") else { return nil }
+    guard letters(word.joined()) >= 3, !replacement.isEmpty, word != replacement, !old.contains("=>"), !new.contains("=>") else { return nil }
     let fix = new.trimmingCharacters(in: .whitespacesAndNewlines)
     let out = Vocabulary(parsing: "\(word.joined(separator: " ")) => \(fix)\n\(fix) => \(fix)").apply(text)
     return out == text ? nil : out
