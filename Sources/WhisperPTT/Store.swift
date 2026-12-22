@@ -99,6 +99,48 @@ struct Store {
         return false
     }
 
+    private var meetingsDir: URL { dir.appendingPathComponent("reunioes") }
+    private func meetingDir(_ id: UUID) -> URL { meetingsDir.appendingPathComponent(id.uuidString) }
+    func meetingAudioURL(_ id: UUID) -> URL { meetingDir(id).appendingPathComponent("mic.s16") }
+    func meetingSeconds(_ id: UUID) -> Double {
+        let size = (try? FileManager.default.attributesOfItem(atPath: meetingAudioURL(id).path)[.size] as? Int) ?? 0
+        return Double(size / 2) / Double(sampleRate)
+    }
+
+    private func meetingFileURL(_ id: UUID) -> URL { meetingDir(id).appendingPathComponent("meeting.json") }
+    func forgetMeeting(_ id: UUID) { delete(meetingFileURL(id)) }
+    func meetingSeenAt(_ id: UUID) -> Date {
+        [meetingFileURL(id), meetingAudioURL(id)]
+            .compactMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
+            .max() ?? .distantPast
+    }
+
+    var freeBytes: Int64 {
+        (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
+    }
+
+    func makeMeetingFolder(_ id: UUID) throws {
+        try Self.privateDirectory(meetingsDir)
+        try Self.privateDirectory(meetingDir(id))
+    }
+
+    func saveMeeting(_ m: Meeting) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let file = meetingFileURL(m.id)
+        try encoder.encode(m).write(to: file, options: .atomic)
+        chmod(file.path, 0o600)
+    }
+
+    func meetings() -> [Meeting] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let folders = (try? FileManager.default.contentsOfDirectory(at: meetingsDir, includingPropertiesForKeys: nil)) ?? []
+        return folders.compactMap { f in
+            (try? Data(contentsOf: f.appendingPathComponent("meeting.json"))).flatMap { try? decoder.decode(Meeting.self, from: $0) }
+        }.sorted { $0.startedAt > $1.startedAt }
+    }
+
     func saveFailed(_ id: UUID, _ audio: [Float], in folder: URL? = nil) throws {
         try saveFailed(id, f32Data(audio), ext: "f32", in: folder)
     }

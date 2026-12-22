@@ -12,6 +12,7 @@ enum PanelState {
     case pasted(String, marked: [MarkedWord] = [], notice: Notice? = nil, canReplace: Bool = false)
     case editing(String, NSRange)
     case note(String, autoHide: Bool = true)
+    case meeting(since: Date, right: String, problem: String?)
 
     var isLoading: Bool {
         if case .note(_, false) = self { true } else { false }
@@ -19,7 +20,7 @@ enum PanelState {
 
     var keepsScreen: Bool {
         switch self {
-        case .recording, .transcribing, .refining: true
+        case .recording, .transcribing, .refining, .meeting: true
         default: false
         }
     }
@@ -32,7 +33,7 @@ enum PanelState {
 
     var autoHides: Bool {
         switch self {
-        case .recording, .transcribing, .refining, .editing: false
+        case .recording, .transcribing, .refining, .editing, .meeting: false
         case .pasted: true
         case .note(_, let auto): auto
         }
@@ -218,6 +219,12 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
             edit = r
         case .note(let t, _):
             title.stringValue = t
+        case .meeting(let since, let r, let problem):
+            let t = Int(now.timeIntervalSince(since))
+            title.stringValue = String(format: "Reunião · %d:%02d", t / 60, t % 60)
+            color = problem == nil ? .systemRed : .systemOrange
+            right = problem ?? r
+            canStop = true
         }
         dot.layer?.backgroundColor = color.cgColor
         trailing.stringValue = right
