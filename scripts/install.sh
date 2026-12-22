@@ -80,6 +80,7 @@ cat > "$PLIST" <<PLIST
   <key>ProgramArguments</key>
   <array><string>$APPS/WhisperPTT.app/Contents/MacOS/WhisperPTT</string></array>
   <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 </dict>
 </plist>
