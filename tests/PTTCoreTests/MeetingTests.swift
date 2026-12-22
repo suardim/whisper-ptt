@@ -5,10 +5,10 @@ import Testing
 @Test func meetingResumesOnlyWhenStillRecordingAndRecent() {
     let now = Date(timeIntervalSince1970: 1_000_000)
     var m = Meeting(id: UUID(), startedAt: now.addingTimeInterval(-600), state: .recording)
-    #expect(resumesMeeting(m, lastWrite: now.addingTimeInterval(-120), now: now))
-    #expect(!resumesMeeting(m, lastWrite: now.addingTimeInterval(-121), now: now))
+    #expect(resumesMeeting(m, lastSeen: now.addingTimeInterval(-120), now: now))
+    #expect(!resumesMeeting(m, lastSeen: now.addingTimeInterval(-121), now: now))
     m.state = .recorded
-    #expect(!resumesMeeting(m, lastWrite: now, now: now))
+    #expect(!resumesMeeting(m, lastSeen: now, now: now))
 }
 
 @Test func samplesBecomeClampedLittleEndian() {
@@ -21,4 +21,7 @@ import Testing
     #expect(levelBars(0.01) == "▮▮▮▯▯▯▯▯")
     #expect(rms([0.5, -0.5]) == 0.5)
     #expect(rms([]) == 0)
+    #expect(levelBars(.infinity) == "▮▮▮▮▮▮▮▮")
+    #expect(levelBars(.nan) == "▮▮▮▮▮▮▮▮")
+    #expect(levelBars(1e30) == "▮▮▮▮▮▮▮▮")
 }

@@ -156,18 +156,18 @@ final class Controller {
 
     private func meetingState() -> PanelState {
         let since = meetings.meeting?.startedAt ?? Date()
-        let problem = meetings.problem()
+        let (level, problem) = meetings.check()
         let mic = AVCaptureDevice.default(for: .audio)?.localizedName ?? ""
-        return .meeting(since: since, right: "\(mic)  \(levelBars(meetings.level))", problem: problem)
+        return .meeting(since: since, right: "\(mic)  \(levelBars(level))", problem: problem)
     }
 
     private func stopMeeting() {
         meetingTimer?.invalidate()
         meetingTimer = nil
-        guard let m = meetings.stop() else { return }
+        guard let (m, complete) = meetings.stop() else { return }
         menu.setMeeting(false)
         play("Pop")
-        meetingPanel.show(.note("Reunião guardada · \(Int(store.meetingSeconds(m.id) / 60)) min"))
+        meetingPanel.show(.note("Reunião guardada · \(Int(store.meetingSeconds(m.id) / 60)) min" + (complete ? "" : " · perdeu-se parte do som"), autoHide: complete))
     }
 
     private func saveOnExit(_ id: UUID, _ audio: [Float]) -> Bool {

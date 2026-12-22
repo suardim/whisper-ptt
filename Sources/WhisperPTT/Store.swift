@@ -107,6 +107,14 @@ struct Store {
         return Double(size / 2) / Double(sampleRate)
     }
 
+    private func meetingFileURL(_ id: UUID) -> URL { meetingDir(id).appendingPathComponent("meeting.json") }
+    func forgetMeeting(_ id: UUID) { delete(meetingFileURL(id)) }
+    func meetingSeenAt(_ id: UUID) -> Date {
+        [meetingFileURL(id), meetingAudioURL(id)]
+            .compactMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
+            .max() ?? .distantPast
+    }
+
     var freeBytes: Int64 {
         (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
     }
@@ -116,7 +124,7 @@ struct Store {
         try Self.privateDirectory(meetingDir(m.id))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let file = meetingDir(m.id).appendingPathComponent("meeting.json")
+        let file = meetingFileURL(m.id)
         try encoder.encode(m).write(to: file, options: .atomic)
         chmod(file.path, 0o600)
     }

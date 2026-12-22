@@ -1,13 +1,18 @@
 @preconcurrency import AVFoundation
 import PTTCore
 
+private struct TrackStatus {
+    var level: Float = 0
+    var lastWrite = Date()
+    var lastSound = Date()
+    var failure: Error?
+}
+
 private final class MeetingTrack: @unchecked Sendable {
     private let queue = DispatchQueue(label: "whisper-ptt.reuniao")
+    private let lock = NSLock()
     private let handle: FileHandle
-    private var level: Float = 0
-    private var lastWrite = Date()
-    private var lastSound = Date()
-    private var failure: Error?
+    private var state = TrackStatus()
 
     init(_ url: URL) throws {
         let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
@@ -17,29 +22,33 @@ private final class MeetingTrack: @unchecked Sendable {
         if size % 2 == 1 { try handle.truncate(atOffset: size - 1) }
     }
 
+    var status: TrackStatus { lock.withLock { state } }
+
     func add(_ samples: [Float]) {
+        guard !samples.isEmpty else { return }
         queue.async { [self] in
+            let level = rms(samples)
             do {
                 try handle.write(contentsOf: s16Data(samples))
-                failure = nil
-                lastWrite = Date()
+                lock.withLock { state.lastWrite = Date() }
             } catch {
-                failure = error
+                lock.withLock { state.failure = error }
             }
-            level = rms(samples)
-            if level > 0 { lastSound = Date() }
+            lock.withLock {
+                state.level = level
+                if level > 0 { state.lastSound = Date() }
+            }
         }
-    }
-
-    func status() -> (level: Float, lastWrite: Date, lastSound: Date, failure: Error?) {
-        queue.sync { (level, lastWrite, lastSound, failure) }
     }
 
     func close() {
-        queue.sync {
+        let done = DispatchSemaphore(value: 0)
+        queue.async { [self] in
             try? handle.synchronize()
             try? handle.close()
+            done.signal()
         }
+        _ = done.wait(timeout: .now() + 3)
     }
 }
 
@@ -52,21 +61,18 @@ final class MeetingRecorder {
     private var observer: NSObjectProtocol?
     private var startedEngineAt = Date.distantPast
     private var activity: NSObjectProtocol?
+    private var savedAt = Date.distantPast
 
     init(store: Store) { self.store = store }
 
-    var level: Float { track?.status().level ?? 0 }
-
     func start() throws {
-        try begin(Meeting(id: UUID(), startedAt: Date(), state: .recording))
+        try begin(Meeting(id: UUID(), startedAt: Date(), state: .recording), waitsForMic: false)
     }
 
     func resume() -> Bool {
         for m in store.meetings() where m.state == .recording {
-            let audio = store.meetingAudioURL(m.id)
-            let last = (try? FileManager.default.attributesOfItem(atPath: audio.path)[.modificationDate] as? Date) ?? .distantPast
-            if meeting == nil, resumesMeeting(m, lastWrite: last, now: Date()) {
-                do { try begin(m) } catch { store.log("retomar a reunião \(m.id) falhou: \(error)") }
+            if meeting == nil, resumesMeeting(m, lastSeen: store.meetingSeenAt(m.id), now: Date()) {
+                do { try begin(m, waitsForMic: true) } catch { store.log("retomar a reunião \(m.id) falhou: \(error)") }
             } else {
                 finish(m)
             }
@@ -74,16 +80,21 @@ final class MeetingRecorder {
         return meeting != nil
     }
 
-    private func begin(_ m: Meeting) throws {
+    private func begin(_ m: Meeting, waitsForMic: Bool) throws {
         try store.saveMeeting(m)
+        savedAt = Date()
         let track = try MeetingTrack(store.meetingAudioURL(m.id))
         self.track = track
         do {
             try startEngine(track)
         } catch {
-            track.close()
-            self.track = nil
-            throw error
+            store.log("reunião: a captura não arrancou: \(error)")
+            guard waitsForMic else {
+                track.close()
+                self.track = nil
+                store.forgetMeeting(m.id)
+                throw error
+            }
         }
         meeting = m
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Gravar reunião")
@@ -127,33 +138,47 @@ final class MeetingRecorder {
         do { try startEngine(track) } catch { store.log("reunião: a captura não arrancou: \(error)") }
     }
 
-    func problem() -> String? {
-        guard let s = track?.status() else { return nil }
+    func check() -> (level: Float, problem: String?) {
+        guard let m = meeting, let s = track?.status else { return (0, nil) }
         let now = Date()
+        if now.timeIntervalSince(savedAt) > 10 {
+            savedAt = now
+            do { try store.saveMeeting(m) } catch { store.log("reunião: não consegui marcar o estado: \(error)") }
+        }
+        return (s.level, problem(s, now))
+    }
+
+    private func problem(_ s: TrackStatus, _ now: Date) -> String? {
         if now.timeIntervalSince(s.lastWrite) > 3, now.timeIntervalSince(startedEngineAt) > 3 { restart("sem áudio há 3 s") }
-        if let f = s.failure { return "Não consigo escrever no disco: \(f.localizedDescription)" }
+        if let f = s.failure { return "Perdeu-se som ao gravar: \(f.localizedDescription)" }
         if now.timeIntervalSince(s.lastWrite) > 3 { return "Sem microfone. A tentar de novo…" }
         if now.timeIntervalSince(s.lastSound) > 5 { return "O microfone está mudo" }
         return nil
     }
 
     @discardableResult
-    func stop() -> Meeting? {
+    func stop() -> (meeting: Meeting, complete: Bool)? {
         guard let m = meeting else { return nil }
         stopEngine()
         track?.close()
+        let complete = track?.status.failure == nil
         track = nil
         meeting = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         finish(m)
-        return m
+        return (m, complete)
     }
 
     private func finish(_ m: Meeting) {
         var done = m
         done.state = .recorded
-        do { try store.saveMeeting(done) } catch { store.log("fechar a reunião \(m.id) falhou: \(error)") }
+        do {
+            try store.saveMeeting(done)
+        } catch {
+            store.log("fechar a reunião \(m.id) falhou: \(error)")
+            store.forgetMeeting(m.id)
+        }
         store.log("reunião \(m.id) gravada: \(Int(store.meetingSeconds(m.id))) s")
     }
 }

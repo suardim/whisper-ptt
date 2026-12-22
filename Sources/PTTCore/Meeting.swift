@@ -15,8 +15,8 @@ public struct Meeting: Codable, Equatable, Sendable {
 
 public let meetingResumeSeconds = 120.0
 
-public func resumesMeeting(_ meeting: Meeting, lastWrite: Date, now: Date) -> Bool {
-    meeting.state == .recording && now.timeIntervalSince(lastWrite) <= meetingResumeSeconds
+public func resumesMeeting(_ meeting: Meeting, lastSeen: Date, now: Date) -> Bool {
+    meeting.state == .recording && now.timeIntervalSince(lastSeen) <= meetingResumeSeconds
 }
 
 public func s16Data(_ samples: [Float]) -> Data {
@@ -28,7 +28,7 @@ public func rms(_ samples: [Float]) -> Float {
 }
 
 public func levelBars(_ rms: Float, count: Int = 8) -> String {
-    let db = 20 * log10(max(rms, 1e-6))
+    let db = 20 * log10(rms.isFinite ? min(max(rms, 1e-6), 1) : 1)
     let on = max(0, min(count, Int(((db + 60) / 50 * Float(count)).rounded())))
     return String(repeating: "▮", count: on) + String(repeating: "▯", count: count - on)
 }
