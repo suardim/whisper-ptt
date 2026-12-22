@@ -162,7 +162,7 @@ public func correctEverywhere(_ text: String, before: String, old: String, new: 
     let fix = new.trimmingCharacters(in: .whitespacesAndNewlines)
     let content = { (s: String) in s.filter { $0.isLetter || $0.isNumber } }
     let find = { (phrase: String) -> [NSRange] in
-        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:[ \\t]+|\\n)")
+        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[ \\t]+")
         let glue = "\\p{L}\\p{N}\\p{M}\\p{Pd}_@/"
         let whole = try? NSRegularExpression(pattern: "(?<![\(glue)#.=&?%+~])(?<![\\p{L}\\p{N}]['’])(?=(\(body))(?![\(glue)]|[=&]|[.'’][\\p{L}\\p{N}]))", options: .caseInsensitive)
         return whole?.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { $0.range(at: 1) } ?? []

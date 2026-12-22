@@ -229,7 +229,7 @@ private func fixing(_ text: String, _ old: String, _ new: String, before: String
 
 @Test func correctionSpreadsToEveryWholeWordOccurrence() {
     #expect(fixing("Sol no girassol, sol e SOL.", "Sol", "mar") == "mar no girassol, mar e mar.")
-    #expect(fixing("o Any H Any\ne o any h\nany.", "Any H Any", " n8n ", before: "o ") == "o n8n\ne o n8n.")
+    #expect(fixing("o Any H Any\ne o any h any.", "Any H Any", " n8n ", before: "o ") == "o n8n\ne o n8n.")
     #expect(fixing("base e base", "base", "base azul") == "base azul e base azul")
     #expect(fixing("rio e Rio", "rio", "Rio") == "Rio e Rio")
     #expect(fixing("sol e sol", "sol", "$0 \\1 mar") == "$0 \\1 mar e $0 \\1 mar")
@@ -270,5 +270,6 @@ private func fixing(_ text: String, _ old: String, _ new: String, before: String
 @Test func correctionKeepsLineBreaksThePanelDoesNotShow() {
     #expect(fixing("bom\n\nDia e bom Dia", "bom Dia", "olá") == "olá e olá")
     #expect(fixing("um\n\nsol\n\ne sol", "sol", "mar", before: "um ") == "um\n\nmar\n\ne mar")
+    #expect(fixing("Bom dia. O resultado foi bom\nDia 2: vamos.", "Bom dia", "Olá") == "Olá. O resultado foi bom\nDia 2: vamos.")
     #expect(fixing("outro texto", "sol", "mar") == nil)
 }
