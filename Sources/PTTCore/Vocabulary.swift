@@ -150,9 +150,19 @@ public func wordRange(in text: String, at index: Int) -> NSRange? {
 }
 
 public func correctEverywhere(_ text: String, old: String, new: String) -> String? {
-    let word = phraseWords(old), replacement = phraseWords(new)
-    guard letters(word.joined()) >= 3, !replacement.isEmpty, word != replacement, !old.contains("=>"), !new.contains("=>") else { return nil }
+    let word = old.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
     let fix = new.trimmingCharacters(in: .whitespacesAndNewlines)
-    let out = Vocabulary(parsing: "\(word.joined(separator: " ")) => \(fix)\n\(fix) => \(fix)").apply(text)
-    return out == text ? nil : out
+    let content = { (s: String) in s.filter { $0.isLetter || $0.isNumber } }
+    guard letters(word) >= 3, !content(fix).isEmpty, content(word) != content(fix) else { return nil }
+    let find = { (phrase: String, options: NSRegularExpression.Options) -> [NSRange] in
+        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[\\s,]+")
+        let whole = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_])\(body)(?![\\p{L}\\p{N}_])", options: options)
+        return whole?.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range) ?? []
+    }
+    let right = find(fix, [])
+    let out = NSMutableString(string: text)
+    for r in find(word, .caseInsensitive).reversed() where !right.contains(where: { NSIntersectionRange($0, r).length == r.length }) {
+        out.replaceCharacters(in: r, with: fix)
+    }
+    return out as String == text ? nil : out as String
 }
