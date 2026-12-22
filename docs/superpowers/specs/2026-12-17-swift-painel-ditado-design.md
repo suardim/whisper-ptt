@@ -32,7 +32,7 @@ Ator: Matheus.
 6. Clicar numa palavra, escrever a certa, Enter: a app aprende sem abrir ficheiros.
 7. "Desfazer" anula a aprendizagem.
 8. "Substituir no texto" troca o texto já colado pelo corrigido.
-9. Tecla de ditado + outra tecla ou modificador (US-Intl, atalho, acorde ⌥+⇧ do Voicebox, ⌘+Tab) cancela em silêncio.
+9. Tecla de ditado + outra tecla ou modificador (US-Intl, atalho, ⌘+Tab) cancela em silêncio. Exceção (22/12/2026): ⇧ direito bloqueia a gravação, como o 🔒; o ⇧ esquerdo cancela.
 10. Ícone sempre visível.
 11. Arranca no login e volta se crashar.
 
@@ -67,7 +67,6 @@ idle --press(key)--> recording(key)
 recording --keyDown ou flagsChanged de outro modificador--> idle   (cancelado, nada colado)
 recording --release, premido <0,3 s--> idle
 recording --release--> finalizing
-recording --300 s--> idle                  (watchdog)
 finalizing --texto vazio--> idle ("Sem fala")
 finalizing --desistiu--> idle              ("Ditado guardado" ou "Não consegui guardar"; nada colado)
 finalizing(cmd) --texto--> pasting
@@ -207,7 +206,8 @@ finalizing/refining/pasting/editing --press--> ignorado
   - Foco: depois de Enter no painel, continuar a escrever no Notes sem clicar.
   - Aprender: ditar "Ollama" (não está no dicionário); se sair mal, corrigir no painel e ditar de novo; se sair certo, corrigir outra palavra para um termo inventado e confirmar que o ditado seguinte o traz. Sai "Ollama", e a regra está em `vocabulary.txt`. "Desfazer" remove-a.
   - Substituir: funciona no Notes; o botão não aparece no Orca nem no Terminal.
-  - Cancelar: ⌥+⇧ direitos (acorde do Voicebox), ⌘+Tab e ⌥ direito + letra não colam nada.
+  - Bloquear: ⌥+⇧ direitos continua a gravar depois de largar; ⌥ direito outra vez cola.
+  - Cancelar: ⌥ direito + ⇧ esquerdo, ⌘+Tab e ⌥ direito + letra não colam nada.
   - Crash: depois de `kill -9` à app, volta em ≤10 s; `kill -9` ao worker durante a gravação, ao largar e com o pedido final em curso: o ditado cola uma só vez em cada caso. Worker morto 4 vezes seguidas com um pedido final pendente: áudio em `falhados/`, nada colado.
   - Login: depois de sair e voltar a entrar na sessão, `pgrep -f push-to-talk.py` não devolve nada e a app Swift está a correr.
 

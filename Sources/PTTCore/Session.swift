@@ -22,7 +22,6 @@ public enum Event: Equatable, Sendable {
     case stop
     case escape
     case release(heldSeconds: Double)
-    case watchdog(UUID)
     case finalText(UUID, empty: Bool)
     case refined(UUID)
     case gaveUp(UUID)
@@ -34,7 +33,6 @@ public enum Event: Equatable, Sendable {
 }
 
 public let minHoldSeconds = 0.3
-public let watchdogSeconds = 300.0
 
 public struct Session: Sendable {
     public private(set) var state: State = .loading
@@ -66,8 +64,6 @@ public struct Session: Sendable {
             state = .idle
         case (.recording(let k, let id), .release(let held)):
             state = held < minHoldSeconds ? .idle : .finalizing(k, id)
-        case (.recording(_, let id), .watchdog(let w)) where id == w:
-            state = .idle
         case (.finalizing(let k, let id), .finalText(let f, let empty)) where id == f:
             state = empty ? .idle : k == .option ? .refining(id) : .pasting(id)
         case (.refining(let id), .refined(let r)) where id == r:

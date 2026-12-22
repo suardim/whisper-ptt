@@ -53,5 +53,26 @@ class WorkerProtocol(unittest.TestCase):
             self.assertEqual(p.wait(timeout=30), 0)
 
 
+class InventedText(unittest.TestCase):
+    def test_drops_few_words_stretched_over_silence_only(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(WORKER)))
+        import transcribe as worker
+
+        segments = [
+            {"start": 0.0, "end": 4.0, "text": " Bom dia a todos."},
+            {"start": 30.0, "end": 60.0, "text": " E aí"},
+            {"start": 60.0, "end": 61.0, "text": " Sim."},
+            {"start": 61.0, "end": 89.0, "text": " Uma frase longa dita devagar."},
+        ]
+        original = worker.mlx_whisper.transcribe
+        worker.mlx_whisper.transcribe = lambda *a, **k: {"text": "x", "language": "pt", "segments": segments}
+        try:
+            r = worker.transcribe(np.zeros(16000, dtype="<f4"))
+        finally:
+            worker.mlx_whisper.transcribe = original
+        self.assertEqual(r["text"], "Bom dia a todos. Sim. Uma frase longa dita devagar.")
+        self.assertEqual([s["end"] for s in r["segments"]], [4.0, 61.0, 89.0])
+
+
 if __name__ == "__main__":
     unittest.main()

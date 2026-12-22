@@ -72,6 +72,7 @@ final class Controller {
         tap.onRelease = { [unowned self] in release($0) }
         tap.onOther = { [unowned self] in other($0) }
         tap.onEscape = { [unowned self] in escape() }
+        tap.onLock = { [unowned self] in lock() }
         tap.isLocked = { [unowned self] in session.locked }
         tap.overPanel = { [unowned self] in panel.contains(NSEvent.mouseLocation) }
         panel.onLock = { [unowned self] in lock() }
@@ -201,9 +202,6 @@ final class Controller {
         play("Tink")
         menu.setStatus("A gravar…")
         showLive()
-        Timer.scheduledTimer(withTimeInterval: watchdogSeconds, repeats: false) { _ in
-            MainActor.assumeIsolated { self.watchdog(id) }
-        }
     }
 
     private func lock() {
@@ -244,16 +242,6 @@ final class Controller {
         guard case .recording = session.state, !session.locked else { return }
         session.handle(.otherInput)
         cancel(readyText)
-    }
-
-    private func watchdog(_ id: UUID) {
-        guard d?.id == id, session.acceptsLive(for: id) else { return }
-        recorder.stop()
-        recorder.flush()
-        session.handle(.watchdog(id))
-        guard session.state == .idle, let dd = d else { return }
-        d = nil
-        keepAudio(dd.id, dd.audio, file: nil, status: "Gravação parada aos 5 min")
     }
 
     private func cancel(_ status: String) {

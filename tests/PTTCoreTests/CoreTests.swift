@@ -155,21 +155,6 @@ private func seg(_ t: String, _ s: Double) -> Segment { Segment(text: t, end: In
     #expect(s.state == .idle)
 }
 
-@Test func sessionWatchdogOnlyStopsItsOwnRecording() {
-    var s = Session()
-    s.handle(.workerReady)
-    let a = UUID(), b = UUID()
-    s.handle(.press(.command, a))
-    s.handle(.release(heldSeconds: 1))
-    s.handle(.finalText(a, empty: false))
-    s.handle(.pasteSent(a))
-    s.handle(.press(.command, b))
-    s.handle(.watchdog(a))
-    #expect(s.state == .recording(.command, b))
-    s.handle(.watchdog(b))
-    #expect(s.state == .idle)
-}
-
 @Test func sessionIgnoresStaleFinalsAndGivesUp() {
     var s = Session()
     s.handle(.workerReady)
@@ -415,6 +400,14 @@ private func outcome(autoType: Bool = true, trusted: Bool = true, samePID: Bool 
     #expect(Key(keycode: 61) == .option)
     #expect(Key(keycode: 56) == nil)
 }
+@Test func onlyTheRightShiftLocks() {
+    #expect(lockKeyDown(keycode: 60, flags: rightOptionBit | anyOptionMask | 0x20004) == true)
+    #expect(lockKeyDown(keycode: 60, flags: rightOptionBit | anyOptionMask) == false)
+    #expect(lockKeyDown(keycode: 60, flags: rightOptionBit | anyOptionMask | 0x20002) == false)
+    #expect(lockKeyDown(keycode: 56, flags: rightOptionBit | anyOptionMask | 0x20002) == nil)
+    #expect(lockKeyDown(keycode: 61, flags: rightOptionBit | anyOptionMask) == nil)
+}
+
 @Test func optionPlusLetterOrShiftChordCancelsAndPastesNothing() {
     var s = Session()
     s.handle(.workerReady)
@@ -708,9 +701,9 @@ private func lockedSession(_ key: Key = .command) -> (Session, UUID) {
     #expect(b.state == .finalizing(.command, id))
 }
 
-@Test func lockedWatchdogStopsAndNextRecordingIsUnlocked() {
-    var (s, id) = lockedSession()
-    s.handle(.watchdog(id))
+@Test func recordingAfterALockedOneStartsUnlocked() {
+    var (s, _) = lockedSession()
+    s.handle(.escape)
     #expect(s.state == .idle)
     s.handle(.press(.command, UUID()))
     #expect(!s.locked)
