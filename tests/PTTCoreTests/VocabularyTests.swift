@@ -240,9 +240,15 @@ private func fixing(_ text: String, _ old: String, _ new: String, before: String
     #expect(fixing("rio e MAR", "rio", "mar") == "mar e MAR")
     #expect(fixing("bom dia. Que bom! Dia seguinte. Bom dia", "bom dia", "olá") == "olá. Que bom! Dia seguinte. olá")
     #expect(fixing("boa tarde. A comida estava boa, tarde demais", "boa tarde", "olá") == "olá. A comida estava boa, tarde demais")
-    for word in ["guarda-sol", "guarda\u{2011}sol", "sol.pt", "eu@sol", "#sol"] {
+    for word in ["guarda-sol", "guarda\u{2011}sol", "sol.pt", "eu@sol", "#sol", "d'sol", "d’sol", "sol’s"] {
         #expect(fixing("sol e \(word)", "sol", "lua") == "lua e \(word)")
     }
+}
+
+@Test func correctionDoesNotCutNumbersInHalf() {
+    #expect(fixing("50 euros e 0,50 euros e 50 euros", "50 euros", "60 euros") == "60 euros e 0,50 euros e 60 euros")
+    #expect(fixing("custa mil, custa mil,5 e 'custa mil'", "custa mil", "custa dois") == "custa dois, custa mil,5 e 'custa dois'")
+    #expect(fixing("um sol, sol,sol", "sol", "mar", before: "um ") == "um mar, mar,mar")
 }
 
 @Test func correctionKeepsWhatWasAlreadyRight() {

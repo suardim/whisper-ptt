@@ -164,7 +164,7 @@ public func correctEverywhere(_ text: String, before: String, old: String, new: 
     let find = { (phrase: String) -> [NSRange] in
         let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "(?:[ \\t]+|\\n)")
         let glue = "\\p{L}\\p{N}\\p{M}\\p{Pd}_@/"
-        let whole = try? NSRegularExpression(pattern: "(?<![\(glue)#.])(?=(\(body))(?![\(glue)]|\\.[\\p{L}\\p{N}]))", options: .caseInsensitive)
+        let whole = try? NSRegularExpression(pattern: "(?<![\(glue)#.])(?<!\\p{N},)(?<![\\p{L}\\p{N}]['’])(?=(\(body))(?![\(glue)]|[.'’][\\p{L}\\p{N}]|,\\p{N}))", options: .caseInsensitive)
         return whole?.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { $0.range(at: 1) } ?? []
     }
     let overlaps = { (a: NSRange, b: NSRange) in NSIntersectionRange(a, b).length > 0 }
