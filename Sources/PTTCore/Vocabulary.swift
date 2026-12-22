@@ -148,3 +148,35 @@ public func wordRange(in text: String, at index: Int) -> NSRange? {
     let inner = NSRange(r, in: token)
     return NSRange(location: lo + inner.location, length: inner.length)
 }
+
+public func correctEverywhere(_ text: String, before: String, old: String, new: String) -> String? {
+    let ns = text as NSString
+    let isSpace = { (u: unichar) in Unicode.Scalar(u).map(CharacterSet.whitespacesAndNewlines.contains) ?? false }
+    let solid = { (s: String) in s.utf16.filter { !isSpace($0) } }
+    let places = (0..<ns.length).filter { !isSpace(ns.character(at: $0)) }
+    let start = solid(before).count, count = solid(old).count
+    guard count > 0, start + count <= places.count else { return nil }
+    let clicked = NSRange(location: places[start], length: places[start + count - 1] + 1 - places[start])
+    guard solid(ns.substring(to: clicked.location)) == solid(before), solid(ns.substring(with: clicked)) == solid(old) else { return nil }
+
+    let fix = new.trimmingCharacters(in: .whitespacesAndNewlines)
+    let content = { (s: String) in s.filter { $0.isLetter || $0.isNumber } }
+    let find = { (phrase: String) -> [NSRange] in
+        let body = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[ \\t]+")
+        let glue = "\\p{L}\\p{N}\\p{M}\\p{Pd}_@/"
+        let whole = try? NSRegularExpression(pattern: "(?<![\(glue)#.=&?%+~])(?<![\\p{L}\\p{N}]['’])(?=(\(body))(?![\(glue)]|[=&]|[.'’][\\p{L}\\p{N}]))", options: .caseInsensitive)
+        return whole?.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { $0.range(at: 1) } ?? []
+    }
+    let overlaps = { (a: NSRange, b: NSRange) in NSIntersectionRange(a, b).length > 0 }
+    var changes = [clicked]
+    let numeric = content(old).first?.isNumber == true || content(old).last?.isNumber == true
+    if letters(old) >= 3, !numeric, !content(fix).isEmpty, content(old) != content(fix) {
+        let right = old.lowercased() == fix.lowercased() ? [] : find(fix)
+        for r in find(old) where !changes.contains(where: { overlaps($0, r) }) && !right.contains(where: { overlaps($0, r) }) {
+            changes.append(r)
+        }
+    }
+    let out = NSMutableString(string: text)
+    for r in changes.sorted(by: { $0.location > $1.location }) { out.replaceCharacters(in: r, with: fix) }
+    return out as String
+}

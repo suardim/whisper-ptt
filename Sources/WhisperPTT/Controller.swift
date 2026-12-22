@@ -80,7 +80,7 @@ final class Controller {
         menu.onRetry = { [unowned self] in retrySave() }
         panel.onExpire = { [unowned self] in session.handle(.dismiss) }
         panel.onWord = { [unowned self] in beginEdit($0, $1) }
-        panel.onCommit = { [unowned self] in commitEdit($0, $1, $2) }
+        panel.onCommit = { [unowned self] in commitEdit($0, $1, $2, $3) }
         panel.onCancel = { [unowned self] in cancelEdit() }
         panel.onUndo = { [unowned self] in undoLearn() }
         panel.onReplace = { [unowned self] in replace() }
@@ -514,11 +514,10 @@ final class Controller {
     private func cancelEdit() {
         if endEdit() { showPasted() }
     }
-    private func commitEdit(_ old: String, _ new: String, _ full: String) {
+    private func commitEdit(_ before: String, _ old: String, _ new: String, _ full: String) {
         guard endEdit() else { return }
-        if let p = pasted, full != p.text {
-            let parts = p.text.components(separatedBy: old)
-            let fixed = parts.count == 2 ? parts.joined(separator: new) : full
+        if let p = pasted, old != new {
+            let fixed = correctEverywhere(p.text, before: before, old: old, new: new) ?? full
             pasted?.text = fixed
             pasted?.marked = []
             _ = copyToClipboard(fixed)
