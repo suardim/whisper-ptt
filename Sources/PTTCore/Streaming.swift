@@ -39,16 +39,24 @@ public func looksHallucinated(_ text: String, audioSeconds: Double) -> Bool {
 }
 func isLoop(_ text: String) -> Bool {
     let words = text.split(whereSeparator: \.isWhitespace).map(wordKey)
-    return words.count >= 8 && Set(words).count * 2 <= words.count
+    return words.count >= 8 && Set(words).count * 4 <= words.count
 }
 public enum Heard: Sendable { case nothing, unsure, speech }
+func peakLevel(_ samples: [Float]) -> Float {
+    let frame = sampleRate / 20
+    var peak: Float = 0
+    for start in stride(from: 0, to: samples.count, by: frame) {
+        let part = samples[start..<min(start + frame, samples.count)]
+        var sum: Float = 0
+        for s in part { sum += s * s }
+        peak = max(peak, (sum / Float(part.count)).squareRoot())
+    }
+    return peak
+}
 public func judgeSpeech(_ confidence: Double?, _ samples: [Float]) -> Heard {
     guard let confidence else { return .unsure }
+    let peak = peakLevel(samples)
+    if peak < 0.003 { return .nothing }
     if confidence >= (samples.count < sampleRate ? 0.15 : 0.3) { return .speech }
-    let frame = sampleRate / 20
-    let loud = stride(from: 0, to: samples.count, by: frame).contains { start in
-        let part = samples[start..<min(start + frame, samples.count)]
-        return part.reduce(0) { $0 + $1 * $1 } >= 0.02 * 0.02 * Float(part.count)
-    }
-    return loud ? .unsure : .nothing
+    return peak >= 0.02 ? .unsure : .nothing
 }

@@ -780,6 +780,11 @@ private func tone(_ level: Float, seconds: Double) -> [Float] {
     #expect(judgeSpeech(0.486, tone(0.005, seconds: 1.5)) == .speech)
 }
 
+@Test func nearSilenceIsNothingWhateverTheDetectorSays() {
+    #expect(judgeSpeech(0.204, [Float](repeating: 0, count: 5600)) == .nothing)
+    #expect(judgeSpeech(0.9, tone(0.001, seconds: 0.35)) == .nothing)
+}
+
 @Test func detectorFailureNeverDropsTheDictation() {
     #expect(judgeSpeech(nil, tone(0.001, seconds: 0.5)) == .unsure)
 }
@@ -792,8 +797,8 @@ private func tone(_ level: Float, seconds: Double) -> [Float] {
     #expect(d.finish(reply(loop, []), length: sampleRate / 2, vocabulary: noVocabulary) == "")
 }
 
-@Test func fastShortSentenceSurvivesTheRetry() {
-    let fast = "Não sei se isso é o que ele quer"
+@Test(arguments: ["Não sei se isso é o que ele quer", "É ou não é? É ou não é?"])
+func fastShortSentenceSurvivesTheRetry(fast: String) {
     var d = Dictation(id: UUID())
     d.append([Float](repeating: 0, count: sampleRate))
     #expect(d.finish(reply(fast, []), length: sampleRate, vocabulary: noVocabulary) == nil)
