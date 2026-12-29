@@ -46,7 +46,7 @@ final class Controller {
     private var prompt = ""
     private var inFlight: InFlight?
     private var finalFile: URL?
-    private var speech: (id: UUID, heard: Bool?)?
+    private var speech: (id: UUID, heard: Heard?)?
     private var nextReq = 0
     private var pressedAt = Date()
     private var pressPID: pid_t?
@@ -290,17 +290,19 @@ final class Controller {
     }
 
     private func pump() {
-        guard worker.ready, inFlight == nil, var dd = d else { return }
+        guard var dd = d else { return }
+        if finalizing(dd.id), dd.sealed, dd.needsSpeechCheck {
+            guard speech?.id == dd.id else { return checkSpeech(dd) }
+            guard let heard = speech?.heard else { return }
+            if heard == .nothing { return finish(Reply(text: "", language: nil, segments: []), length: 0) }
+        }
+        guard worker.ready, inFlight == nil else { return }
         if finalizing(dd.id) {
             guard dd.sealed else { return }
             if let w = waitStartedAt { esperaMs = ms(since: w) }
             waitStartedAt = nil
             if finalStartedAt == nil { finalStartedAt = Date() }
-            if dd.needsSpeechCheck, speech?.id != dd.id { return checkSpeech(dd) }
-            if speech?.id == dd.id, speech?.heard == nil { return }
-            if dd.finalSlice.samples.isEmpty || (speech?.id == dd.id && speech?.heard == false) {
-                return finish(Reply(text: "", language: nil, segments: []), length: 0)
-            }
+            if dd.finalSlice.samples.isEmpty { return finish(Reply(text: "", language: nil, segments: []), length: 0) }
             send(dd.finalSlice, isFinal: true)
         } else if session.acceptsLive(for: dd.id), dd.wantsLive {
             let slice = dd.liveSlice()
@@ -314,19 +316,17 @@ final class Controller {
         speech = (id, nil)
         DispatchQueue.global(qos: .userInteractive).async {
             let confidence = SpeechCheck.confidence(audio)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.speechChecked(id, confidence, audio.count) } }
+            let heard = judgeSpeech(confidence, audio)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.speechChecked(id, heard, confidence) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            MainActor.assumeIsolated { self.speechChecked(id, nil, audio.count) }
+            MainActor.assumeIsolated { self.speechChecked(id, .unsure, nil) }
         }
     }
 
-    private func speechChecked(_ id: UUID, _ confidence: Double?, _ length: Int) {
+    private func speechChecked(_ id: UUID, _ heard: Heard, _ confidence: Double?) {
         guard speech?.id == id, speech?.heard == nil else { return }
-        if confidence == nil { store.log("detetor de fala sem resposta; transcreve na mesma") }
-        let seconds = Double(length) / Double(sampleRate)
-        let heard = confidence.map { soundsLikeSpeech($0, audioSeconds: seconds) } ?? true
-        if !heard { store.log(String(format: "sem fala: confiança %.3f em %.1f s", confidence ?? 0, seconds)) }
+        if heard != .speech { store.log("detetor de fala: \(heard), confiança \(confidence.map { String(format: "%.3f", $0) } ?? "sem resposta")") }
         speech = (id, heard)
         pump()
     }
@@ -345,7 +345,7 @@ final class Controller {
             }
         }
         nextReq += 1
-        let req: [String: Any] = ["id": nextReq, "audio": file.path, "prompt": dd.usesPrompt ? prompt : "", "language": dd.language ?? NSNull(), "fast": !isFinal]
+        let req: [String: Any] = ["id": nextReq, "audio": file.path, "prompt": dd.usesPrompt && !(speech?.id == dd.id && speech?.heard == .unsure) ? prompt : "", "language": dd.language ?? NSNull(), "fast": !isFinal]
         let length = slice.samples.count
         guard worker.send(req, timeout: 10 + Double(length) / Double(sampleRate)) else {
             if isFinal { finalFile = file; failFinal("o worker não recebeu o pedido") } else { delete(file) }

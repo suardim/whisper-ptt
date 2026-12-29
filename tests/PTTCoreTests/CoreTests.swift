@@ -759,9 +759,43 @@ private func replace(autoType: Bool = true, untouched: Bool = true, samePID: Boo
     #expect(!d.needsSpeechCheck)
 }
 
-@Test func speechThresholdSeparatesMeasuredVoiceFromNoise() {
-    #expect(!soundsLikeSpeech(0.14, audioSeconds: 0.35))
-    #expect(soundsLikeSpeech(0.158, audioSeconds: 0.5))
-    #expect(!soundsLikeSpeech(0.207, audioSeconds: 1.5))
-    #expect(soundsLikeSpeech(0.486, audioSeconds: 1.5))
+private func tone(_ level: Float, seconds: Double) -> [Float] {
+    (0..<Int(seconds * Double(sampleRate))).map { level * Float(2).squareRoot() * sin(Float($0) * 0.1) }
+}
+
+@Test func quietSoundWithoutSpeechIsNothing() {
+    #expect(judgeSpeech(0.14, tone(0.01, seconds: 0.35)) == .nothing)
+    #expect(judgeSpeech(0.207, tone(0.01, seconds: 1.5)) == .nothing)
+    #expect(judgeSpeech(0, []) == .nothing)
+}
+
+@Test func loudWordMissedByTheDetectorIsStillTranscribed() {
+    var word = [Float](repeating: 0, count: sampleRate * 99 / 100)
+    word.replaceSubrange(6000..<8400, with: tone(0.03, seconds: 0.15))
+    #expect(judgeSpeech(0.032, word) == .unsure)
+}
+
+@Test func detectedSpeechCountsEvenWhenQuiet() {
+    #expect(judgeSpeech(0.158, tone(0.005, seconds: 0.5)) == .speech)
+    #expect(judgeSpeech(0.486, tone(0.005, seconds: 1.5)) == .speech)
+}
+
+@Test func detectorFailureNeverDropsTheDictation() {
+    #expect(judgeSpeech(nil, tone(0.001, seconds: 0.5)) == .unsure)
+}
+
+@Test func shortDictationThatLoopsTwiceIsEmpty() {
+    let loop = "Zebra, Lua, Zebra, Lua, Zebra, Lua, Zebra, Lua"
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: sampleRate / 2))
+    #expect(d.finish(reply(loop, []), length: sampleRate / 2, vocabulary: noVocabulary) == nil)
+    #expect(d.finish(reply(loop, []), length: sampleRate / 2, vocabulary: noVocabulary) == "")
+}
+
+@Test func fastShortSentenceSurvivesTheRetry() {
+    let fast = "Não sei se isso é o que ele quer"
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: sampleRate))
+    #expect(d.finish(reply(fast, []), length: sampleRate, vocabulary: noVocabulary) == nil)
+    #expect(d.finish(reply(fast, []), length: sampleRate, vocabulary: noVocabulary) == fast)
 }

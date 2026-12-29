@@ -93,6 +93,7 @@ public struct Dictation {
             let joined = (committed + [r.text]).filter { !$0.isEmpty }.joined(separator: " ")
             return vocabulary.apply(clean(joined, isLast: true))
         }
+        if needsSpeechCheck, isLoop(r.text) { return "" }
         return vocabulary.apply(clean(r.text, isLast: true))
     }
 

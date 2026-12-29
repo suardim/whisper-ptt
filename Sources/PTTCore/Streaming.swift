@@ -37,6 +37,18 @@ public func looksHallucinated(_ text: String, audioSeconds: Double) -> Bool {
     return collapseRepetitions(text) != words.joined(separator: " ")
         || Double(words.count) > 5 * max(audioSeconds, 1)
 }
-public func soundsLikeSpeech(_ confidence: Double, audioSeconds: Double) -> Bool {
-    confidence >= (audioSeconds < 1 ? 0.15 : 0.3)
+func isLoop(_ text: String) -> Bool {
+    let words = text.split(whereSeparator: \.isWhitespace).map(wordKey)
+    return words.count >= 8 && Set(words).count * 2 <= words.count
+}
+public enum Heard: Sendable { case nothing, unsure, speech }
+public func judgeSpeech(_ confidence: Double?, _ samples: [Float]) -> Heard {
+    guard let confidence else { return .unsure }
+    if confidence >= (samples.count < sampleRate ? 0.15 : 0.3) { return .speech }
+    let frame = sampleRate / 20
+    let loud = stride(from: 0, to: samples.count, by: frame).contains { start in
+        let part = samples[start..<min(start + frame, samples.count)]
+        return part.reduce(0) { $0 + $1 * $1 } >= 0.02 * 0.02 * Float(part.count)
+    }
+    return loud ? .unsure : .nothing
 }
