@@ -740,3 +740,28 @@ private func replace(autoType: Bool = true, untouched: Bool = true, samePID: Boo
         #expect(!replace(bundleID: id))
     }
 }
+
+@Test func loopOverTheSameAudioIsRetriedWithoutThePrompt() {
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: sampleRate / 2))
+    #expect(d.usesPrompt)
+    let loop = "Zebra, Lua, Zebra, Lua, Zebra, Lua, Zebra, Lua"
+    #expect(d.finish(reply(loop, []), length: d.finalSlice.samples.count, vocabulary: Vocabulary(parsing: "")) == nil)
+    #expect(!d.usesPrompt)
+    #expect(d.finish(reply("Ok.", []), length: d.finalSlice.samples.count, vocabulary: Vocabulary(parsing: "")) == "Ok.")
+}
+
+@Test func onlyShortDictationsNeedTheSpeechCheck() {
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: 5 * sampleRate - 1))
+    #expect(d.needsSpeechCheck)
+    d.append([0])
+    #expect(!d.needsSpeechCheck)
+}
+
+@Test func speechThresholdSeparatesMeasuredVoiceFromNoise() {
+    #expect(!soundsLikeSpeech(0.14, audioSeconds: 0.35))
+    #expect(soundsLikeSpeech(0.158, audioSeconds: 0.5))
+    #expect(!soundsLikeSpeech(0.207, audioSeconds: 1.5))
+    #expect(soundsLikeSpeech(0.486, audioSeconds: 1.5))
+}

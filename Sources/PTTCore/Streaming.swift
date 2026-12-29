@@ -37,3 +37,6 @@ public func looksHallucinated(_ text: String, audioSeconds: Double) -> Bool {
     return collapseRepetitions(text) != words.joined(separator: " ")
         || Double(words.count) > 5 * max(audioSeconds, 1)
 }
+public func soundsLikeSpeech(_ confidence: Double, audioSeconds: Double) -> Bool {
+    confidence >= (audioSeconds < 1 ? 0.15 : 0.3)
+}
