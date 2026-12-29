@@ -27,14 +27,14 @@ final class SpotifyDuck {
     }
 
     private nonisolated static func lower() {
-        guard UserDefaults.standard.object(forKey: savedKey) == nil,
-              let out = tell("""
+        guard let out = tell("""
               set v to sound volume
-              if player state is not playing or v ≤ 10 then return ""
+              if v ≤ 10 then return ""
+              if player state is not playing then return "parado"
               set sound volume to 10
               return v
-              """), let volume = Int(out) else { return }
-        UserDefaults.standard.set(volume, forKey: savedKey)
+              """), !out.isEmpty else { return }
+        UserDefaults.standard.set(Int(out), forKey: savedKey)
     }
 
     private nonisolated static func raise() {
