@@ -29,8 +29,8 @@ final class SpotifyDuck {
     private nonisolated static func lower() {
         guard let out = tell("""
               set v to sound volume
-              if v ≤ 10 then return ""
-              if player state is not playing then return "parado"
+              if v is 9 or v is 10 then return ""
+              if v < 9 or player state is not playing then return "parado"
               set sound volume to 10
               return v
               """), !out.isEmpty else { return }
