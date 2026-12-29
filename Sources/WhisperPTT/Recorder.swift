@@ -48,6 +48,7 @@ final class Recorder {
             input.removeTap(onBus: 0)
             throw error
         }
+        SpotifyDuck.shared.duck()
     }
 
     nonisolated static func tapBlock(_ converter: AVAudioConverter, _ outFormat: AVAudioFormat,
@@ -74,5 +75,6 @@ final class Recorder {
     func stop() {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
+        SpotifyDuck.shared.restore()
     }
 }

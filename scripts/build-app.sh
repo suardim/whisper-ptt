@@ -38,11 +38,12 @@ plutil -insert CFBundleVersion -string "$(date +%Y%m%d%H%M%S)" "$P"
 plutil -insert LSMinimumSystemVersion -string 14.0 "$P"
 plutil -insert LSUIElement -bool true "$P"
 plutil -insert NSMicrophoneUsageDescription -string "O whisper-ptt grava a tua voz para a transcrever." "$P"
+plutil -insert NSAppleEventsUsageDescription -string "O whisper-ptt baixa a música do Spotify enquanto ditas." "$P"
 plutil -lint "$P"
 codesign --force --options runtime --entitlements /dev/stdin --sign "whisper-ptt local" "$NEW" <<ENT
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/></dict></plist>
+<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/><key>com.apple.security.automation.apple-events</key><true/></dict></plist>
 ENT
 if ! mkdir "$APP"; then
   echo "destino criado por outro processo: $APP"

@@ -5,12 +5,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var controller: Controller?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        SpotifyDuck.shared.restore()
         controller = Controller(script: Bundle.main.path(forResource: "transcribe", ofType: "py"))
         controller?.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         controller?.stop()
+        SpotifyDuck.shared.settle()
     }
 }
 
