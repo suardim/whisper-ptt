@@ -74,7 +74,7 @@ final class Controller {
         tap.onRelease = { [unowned self] in release($0) }
         tap.onOther = { [unowned self] in other($0) }
         tap.onEscape = { [unowned self] in escape() }
-        tap.escapeTaken = { [unowned self] in escapeKey.taken }
+        tap.escapeTaken = { [unowned self] in escapeKey.takes($0) }
         escapeKey.onPress = { [unowned self] in escape() }
         escapeKey.install()
         tap.onLock = { [unowned self] in lock() }
@@ -111,6 +111,7 @@ final class Controller {
         recorder.stop()
         recorder.flush()
         worker.stop()
+        if let f = inFlight { delete(f.file) }
         if let p = delivering {
             let kept = store.recordOrKeep(p.id, p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),\(keyName),saiu,,,,,")
             store.log("ditado \(p.id) não colado: a app saiu antes de colar\(kept ? "" : "; não consegui guardar o texto")")
@@ -230,6 +231,7 @@ final class Controller {
     private func escape() {
         guard session.cancellable else { return }
         session.handle(.escape)
+        delivering = nil
         if let file = finalFile { delete(file) }
         finalFile = nil
         cancel(readyText)

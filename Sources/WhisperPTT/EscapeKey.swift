@@ -6,7 +6,12 @@ final class EscapeKey {
     private let modifiers = [0, cmdKey, optionKey]
     private var keys: [EventHotKeyRef] = []
     private var handler: EventHandlerRef?
-    var taken: Bool { keys.count == modifiers.count }
+
+    func takes(_ flags: CGEventFlags) -> Bool {
+        keys.count == modifiers.count
+            && flags.isDisjoint(with: [.maskShift, .maskControl, .maskSecondaryFn])
+            && !flags.contains([.maskCommand, .maskAlternate])
+    }
 
     func install() {
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))

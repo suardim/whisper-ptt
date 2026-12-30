@@ -11,7 +11,7 @@ final class KeyTap {
     var onOther: (CGEventType) -> Void = { _ in }
     var onEscape: () -> Void = {}
     var onLock: () -> Void = {}
-    var escapeTaken: () -> Bool = { false }
+    var escapeTaken: (CGEventFlags) -> Bool = { _ in false }
     var isLocked: () -> Bool = { false }
     var overPanel: () -> Bool = { false }
     private var tap: CFMachPort?
@@ -51,7 +51,7 @@ final class KeyTap {
         if event.getIntegerValueField(.eventSourceUserData) == ownEventMarker { return }
         if type != .keyDown, type != .flagsChanged, overPanel() { return }
         if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == 53 {
-            if escapeTaken() { return }
+            if escapeTaken(event.flags) { return }
             if isLocked() { return onEscape() }
         }
         if type == .flagsChanged, let down = lockKeyDown(keycode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags.rawValue) {
