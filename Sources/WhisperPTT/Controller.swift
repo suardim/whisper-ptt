@@ -111,7 +111,6 @@ final class Controller {
         recorder.stop()
         recorder.flush()
         worker.stop()
-        if let f = inFlight { delete(f.file) }
         if let p = delivering {
             let kept = store.recordOrKeep(p.id, p.text, at: Date(), timing: "\(p.id),\(stamp(releasedAt)),\(keyName),saiu,,,,,")
             store.log("ditado \(p.id) não colado: a app saiu antes de colar\(kept ? "" : "; não consegui guardar o texto")")
@@ -232,8 +231,6 @@ final class Controller {
         guard session.cancellable else { return }
         session.handle(.escape)
         delivering = nil
-        if let file = finalFile { delete(file) }
-        finalFile = nil
         cancel(readyText)
     }
 
@@ -254,6 +251,9 @@ final class Controller {
 
     private func cancel(_ status: String) {
         recorder.stop()
+        if let f = inFlight, f.dictation == d?.id { delete(f.file) }
+        if let file = finalFile { delete(file) }
+        finalFile = nil
         d = nil
         menu.setStatus(status)
         panel.hide()
