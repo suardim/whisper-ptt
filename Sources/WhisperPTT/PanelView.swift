@@ -66,7 +66,7 @@ private final class WordTextView: NSTextView {
 @MainActor
 final class PanelView: NSVisualEffectView, NSTextViewDelegate {
     var onWord: (String, NSRange) -> Void = { _, _ in }
-    var onCommit: (String, String, String) -> Void = { _, _, _ in }
+    var onCommit: (String, String, String, String) -> Void = { _, _, _, _ in }
     var onCancel: () -> Void = {}
     var onUndo: () -> Void = {}
     var onLock: () -> Void = {}
@@ -300,7 +300,8 @@ final class PanelView: NSVisualEffectView, NSTextViewDelegate {
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard let e = editRange else { return false }
         if selector == #selector(NSResponder.insertNewline(_:)) {
-            onCommit(editOriginal, (body.string as NSString).substring(with: e), body.string)
+            let full = body.string as NSString
+            onCommit(full.substring(to: e.location), editOriginal, full.substring(with: e), body.string)
         } else if selector == #selector(NSResponder.cancelOperation(_:)) {
             onCancel()
         } else {

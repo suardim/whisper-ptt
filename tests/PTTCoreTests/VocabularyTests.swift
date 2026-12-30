@@ -223,3 +223,53 @@ private func learned(_ text: String, _ word: String, _ rep: String) -> (Vocabula
     var w = Vocabulary(parsing: "")
     #expect(w.learn("alpha=>beta", "Gamma") == nil)
 }
+private func fixing(_ text: String, _ old: String, _ new: String, before: String = "") -> String? {
+    correctEverywhere(text, before: before, old: old, new: new)
+}
+
+@Test func correctionSpreadsToEveryWholeWordOccurrence() {
+    #expect(fixing("Sol no girassol, sol e SOL.", "Sol", "mar") == "mar no girassol, mar e mar.")
+    #expect(fixing("o Any H Any\ne o any h any.", "Any H Any", " n8n ", before: "o ") == "o n8n\ne o n8n.")
+    #expect(fixing("base e base", "base", "base azul") == "base azul e base azul")
+    #expect(fixing("rio e Rio", "rio", "Rio") == "Rio e Rio")
+    #expect(fixing("sol e sol", "sol", "$0 \\1 mar") == "$0 \\1 mar e $0 \\1 mar")
+    #expect(fixing("sol, sol 😀 sol", "sol", "mar", before: "sol, sol 😀 ") == "mar, mar 😀 mar")
+}
+
+@Test func correctionLeavesUnsafeOccurrencesAlone() {
+    #expect(fixing("rio e MAR", "rio", "mar") == "mar e MAR")
+    #expect(fixing("bom dia. Que bom! Dia seguinte. Bom dia", "bom dia", "olá") == "olá. Que bom! Dia seguinte. olá")
+    #expect(fixing("boa tarde. A comida estava boa, tarde demais", "boa tarde", "olá") == "olá. A comida estava boa, tarde demais")
+    for word in ["guarda-sol", "guarda\u{2011}sol", "sol.pt", "eu@sol", "#sol", "d'sol", "d’sol", "sol’s", "https://loja.pt/?q=sol", "https://loja.pt/?sol=1"] {
+        #expect(fixing("sol e \(word)", "sol", "lua") == "lua e \(word)")
+    }
+}
+
+@Test func correctionWithNumbersChangesTheClickedPlaceOnly() {
+    #expect(fixing("50 euros e 0,50 euros", "50 euros", "60 euros") == "60 euros e 0,50 euros")
+    #expect(fixing("500 euros e 1 500 euros", "500 euros", "600 euros") == "600 euros e 1 500 euros")
+    #expect(fixing("custa mil 5 e custa mil 5 000", "custa mil 5", "custa mil 6") == "custa mil 6 e custa mil 5 000")
+    #expect(fixing("um sol, sol,sol", "sol", "mar", before: "um ") == "um mar, mar,mar")
+}
+
+@Test func correctionKeepsWhatWasAlreadyRight() {
+    #expect(fixing("base e Base azul e base", "base", "base azul") == "base azul e Base azul e base azul")
+    #expect(fixing("base e #base azul", "base", "#base azul") == "#base azul e #base azul")
+    #expect(fixing("azul e base azul", "azul", "base azul") == "base azul e base azul")
+    #expect(fixing("dia bom e bom dia bom", "dia bom", "bom dia") == "bom dia e bom dia bom")
+    #expect(fixing("dia bom fim e bom dia bom dia bom fim", "dia bom fim", "bom dia bom") == "bom dia bom e bom dia bom dia bom fim")
+}
+
+@Test func correctionAlwaysChangesTheClickedPlaceOnly() {
+    #expect(fixing("isto e aquilo e tudo", "e", "é", before: "isto e aquilo ") == "isto e aquilo é tudo")
+    #expect(fixing("bem-estar e bem-estar", "bem-estar", "bem estar", before: "bem-estar e ") == "bem-estar e bem estar")
+    #expect(fixing("mar e mar", "mar", "  ", before: "mar e ") == "mar e ")
+    #expect(fixing("A base azul.", "base", "base azul", before: "A ") == "A base azul azul.")
+}
+
+@Test func correctionKeepsLineBreaksThePanelDoesNotShow() {
+    #expect(fixing("bom\n\nDia e bom Dia", "bom Dia", "olá") == "olá e olá")
+    #expect(fixing("um\n\nsol\n\ne sol", "sol", "mar", before: "um ") == "um\n\nmar\n\ne mar")
+    #expect(fixing("Bom dia. O resultado foi bom\nDia 2: vamos.", "Bom dia", "Olá") == "Olá. O resultado foi bom\nDia 2: vamos.")
+    #expect(fixing("outro texto", "sol", "mar") == nil)
+}
