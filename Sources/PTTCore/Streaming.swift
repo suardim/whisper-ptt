@@ -41,7 +41,7 @@ func isLoop(_ text: String) -> Bool {
     let words = text.split(whereSeparator: \.isWhitespace).map(wordKey)
     return words.count >= 8 && Set(words).count * 4 <= words.count
 }
-public enum Heard: Sendable { case nothing, unsure, speech }
+public enum Heard: Sendable { case nothing, unsure, speech, unknown }
 func peakLevel(_ samples: [Float]) -> Float {
     let frame = sampleRate / 20
     var peak: Float = 0
@@ -54,7 +54,7 @@ func peakLevel(_ samples: [Float]) -> Float {
     return peak
 }
 public func judgeSpeech(_ confidence: Double?, _ samples: [Float]) -> Heard {
-    guard let confidence else { return .unsure }
+    guard let confidence else { return .unknown }
     let peak = peakLevel(samples)
     if peak < 0.003 { return .nothing }
     if confidence >= (samples.count < sampleRate ? 0.15 : 0.3) { return .speech }

@@ -82,8 +82,9 @@ public struct Dictation {
         return (words.prefix(stableWords).joined(separator: " "), words.dropFirst(stableWords).joined(separator: " "))
     }
 
-    public mutating func finish(_ r: Reply, length: Int, vocabulary: Vocabulary) -> String? {
+    public mutating func finish(_ r: Reply, length: Int, vocabulary: Vocabulary, heard: Heard = .speech) -> String? {
         learnLanguage(r, length: length)
+        if heard == .unsure, r.language != "pt" { return "" }
         if mode == .cauda {
             if looksHallucinated(r.text, audioSeconds: Double(length) / Double(sampleRate)) {
                 mode = .integral

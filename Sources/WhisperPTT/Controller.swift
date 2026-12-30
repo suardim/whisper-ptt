@@ -29,7 +29,8 @@ private let readyText = "Pronto — mantém ⌘ direito (Whisper) ou ⌥ direito
 
 @MainActor
 final class Controller {
-    private var session = Session()
+    private var session = Session() { didSet { escapeKey.take(session.cancellable) } }
+    private let escapeKey = EscapeKey()
     private let store = Store()
     private let worker: Worker
     private let recorder = Recorder()
@@ -73,6 +74,9 @@ final class Controller {
         tap.onRelease = { [unowned self] in release($0) }
         tap.onOther = { [unowned self] in other($0) }
         tap.onEscape = { [unowned self] in escape() }
+        tap.escapeTaken = { [unowned self] in escapeKey.taken }
+        escapeKey.onPress = { [unowned self] in escape() }
+        escapeKey.install()
         tap.onLock = { [unowned self] in lock() }
         tap.isLocked = { [unowned self] in session.locked }
         tap.overPanel = { [unowned self] in panel.contains(NSEvent.mouseLocation) }
@@ -224,9 +228,10 @@ final class Controller {
     }
 
     private func escape() {
-        guard session.locked else { return }
+        guard session.cancellable else { return }
         session.handle(.escape)
-        guard session.state == .idle else { return }
+        if let file = finalFile { delete(file) }
+        finalFile = nil
         cancel(readyText)
     }
 
@@ -320,7 +325,7 @@ final class Controller {
             DispatchQueue.main.async { MainActor.assumeIsolated { self.speechChecked(id, heard, confidence) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            MainActor.assumeIsolated { self.speechChecked(id, .unsure, nil) }
+            MainActor.assumeIsolated { self.speechChecked(id, .unknown, nil) }
         }
     }
 
@@ -329,6 +334,10 @@ final class Controller {
         if heard != .speech { store.log("detetor de fala: \(heard), confiança \(confidence.map { String(format: "%.3f", $0) } ?? "sem resposta")") }
         speech = (id, heard)
         pump()
+    }
+
+    private func heard(_ id: UUID) -> Heard {
+        speech?.id == id ? speech?.heard ?? .speech : .speech
     }
 
     private func send(_ slice: (origin: Int, samples: ArraySlice<Float>), isFinal: Bool) {
@@ -345,7 +354,7 @@ final class Controller {
             }
         }
         nextReq += 1
-        let req: [String: Any] = ["id": nextReq, "audio": file.path, "prompt": dd.usesPrompt && !(speech?.id == dd.id && speech?.heard == .unsure) ? prompt : "", "language": dd.language ?? NSNull(), "fast": !isFinal]
+        let req: [String: Any] = ["id": nextReq, "audio": file.path, "prompt": dd.usesPrompt && heard(dd.id) == .speech ? prompt : "", "language": dd.language ?? NSNull(), "fast": !isFinal]
         let length = slice.samples.count
         guard worker.send(req, timeout: 10 + Double(length) / Double(sampleRate)) else {
             if isFinal { finalFile = file; failFinal("o worker não recebeu o pedido") } else { delete(file) }
@@ -387,7 +396,7 @@ final class Controller {
 
     private func finish(_ r: Reply, length: Int) {
         guard var dd = d else { return }
-        let text = dd.finish(r, length: length, vocabulary: vocabulary)
+        let text = dd.finish(r, length: length, vocabulary: vocabulary, heard: heard(dd.id))
         d = dd
         if let text { return deliver(text) }
         store.log("cauda com sinais de alucinação; refaz integral")
