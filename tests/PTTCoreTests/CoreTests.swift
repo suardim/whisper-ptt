@@ -711,14 +711,60 @@ private func lockedSession(_ key: Key = .command) -> (Session, UUID) {
     #expect(s.state == .idle)
 }
 
-@Test func unlockedRecordingIgnoresStopAndEscape() {
+@Test func unlockedRecordingIgnoresStop() {
     var s = Session()
     s.handle(.workerReady)
     let id = UUID()
     s.handle(.press(.command, id))
     s.handle(.stop)
-    s.handle(.escape)
     #expect(s.state == .recording(.command, id))
+}
+
+@Test func escapeCancelsWhileRecordingTranscribingOrRefining() {
+    var s = Session()
+    s.handle(.workerReady)
+    #expect(!s.cancellable)
+    let id = UUID()
+    let steps: [[Event]] = [[], [.release(heldSeconds: 1)], [.release(heldSeconds: 1), .finalText(id, empty: false)]]
+    for events in steps {
+        var c = s
+        c.handle(.press(.option, id))
+        events.forEach { c.handle($0) }
+        #expect(c.cancellable)
+        c.handle(.escape)
+        #expect(c.state == .idle)
+        c.handle(.finalText(id, empty: false))
+        c.handle(.refined(id))
+        #expect(c.state == .idle)
+    }
+}
+
+@Test func escapeLeavesPastingAndPastedAlone() {
+    var s = Session()
+    s.handle(.workerReady)
+    let id = UUID()
+    s.handle(.press(.command, id))
+    s.handle(.release(heldSeconds: 1))
+    s.handle(.finalText(id, empty: false))
+    #expect(!s.cancellable)
+    s.handle(.escape)
+    #expect(s.state == .pasting(id))
+    s.handle(.pasteSent(id))
+    #expect(!s.cancellable)
+    s.handle(.escape)
+    #expect(s.state == .pasted(id))
+}
+
+@Test func doubtfulSoundInAnotherLanguageIsDropped() {
+    func said(_ text: String, _ language: String?, _ heard: Heard) -> String? {
+        var d = Dictation(id: UUID())
+        d.append([Float](repeating: 0, count: 2 * sampleRate))
+        return d.finish(Reply(text: text, language: language, segments: []), length: 2 * sampleRate, vocabulary: Vocabulary(parsing: ""), heard: heard)
+    }
+    #expect(said("Zebra, zebra, zebra", "en", .unsure) == "")
+    #expect(said("É", "pt", .unsure) == "É")
+    #expect(said("Good morning", "en", .speech) == "Good morning")
+    #expect(said("Good morning", "en", .unknown) == "Good morning")
 }
 
 private func replace(autoType: Bool = true, untouched: Bool = true, samePID: Bool = true,
@@ -786,7 +832,7 @@ private func tone(_ level: Float, seconds: Double) -> [Float] {
 }
 
 @Test func detectorFailureNeverDropsTheDictation() {
-    #expect(judgeSpeech(nil, tone(0.001, seconds: 0.5)) == .unsure)
+    #expect(judgeSpeech(nil, tone(0.001, seconds: 0.5)) == .unknown)
 }
 
 @Test func shortDictationThatLoopsTwiceIsEmpty() {

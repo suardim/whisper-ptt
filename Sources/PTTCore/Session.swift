@@ -42,6 +42,12 @@ public struct Session: Sendable {
         if case .recording(_, let id) = state { lockedID == id } else { false }
     }
 
+    public var cancellable: Bool {
+        switch state {
+        case .recording, .finalizing, .refining: true
+        default: false
+        }
+    }
     public init() {}
 
     public mutating func handle(_ event: Event) {
@@ -56,7 +62,7 @@ public struct Session: Sendable {
             state = .finalizing(k, id)
         case (.recording(let k, let id), .stop) where locked:
             state = .finalizing(k, id)
-        case (.recording, .escape) where locked:
+        case (_, .escape) where cancellable:
             state = .idle
         case (.recording, .otherInput) where locked, (.recording, .release) where locked:
             break
