@@ -54,6 +54,8 @@ public struct Dictation {
         mode == .cauda ? (start, audio[start...]) : (0, audio[...])
     }
 
+    public var usesPrompt: Bool { mode == .cauda || start > 0 }
+    public var needsSpeechCheck: Bool { audio.count < 5 * sampleRate }
     mutating func learnLanguage(_ r: Reply, length: Int) {
         if language == nil, length >= 5 * sampleRate, !r.text.isEmpty { language = r.language }
     }
@@ -91,6 +93,7 @@ public struct Dictation {
             let joined = (committed + [r.text]).filter { !$0.isEmpty }.joined(separator: " ")
             return vocabulary.apply(clean(joined, isLast: true))
         }
+        if needsSpeechCheck, isLoop(r.text) { return "" }
         return vocabulary.apply(clean(r.text, isLast: true))
     }
 

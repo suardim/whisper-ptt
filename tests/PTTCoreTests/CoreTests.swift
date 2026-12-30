@@ -740,3 +740,67 @@ private func replace(autoType: Bool = true, untouched: Bool = true, samePID: Boo
         #expect(!replace(bundleID: id))
     }
 }
+
+@Test func loopOverTheSameAudioIsRetriedWithoutThePrompt() {
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: sampleRate / 2))
+    #expect(d.usesPrompt)
+    let loop = "Zebra, Lua, Zebra, Lua, Zebra, Lua, Zebra, Lua"
+    #expect(d.finish(reply(loop, []), length: d.finalSlice.samples.count, vocabulary: Vocabulary(parsing: "")) == nil)
+    #expect(!d.usesPrompt)
+    #expect(d.finish(reply("Ok.", []), length: d.finalSlice.samples.count, vocabulary: Vocabulary(parsing: "")) == "Ok.")
+}
+
+@Test func onlyShortDictationsNeedTheSpeechCheck() {
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: 5 * sampleRate - 1))
+    #expect(d.needsSpeechCheck)
+    d.append([0])
+    #expect(!d.needsSpeechCheck)
+}
+
+private func tone(_ level: Float, seconds: Double) -> [Float] {
+    (0..<Int(seconds * Double(sampleRate))).map { level * Float(2).squareRoot() * sin(Float($0) * 0.1) }
+}
+
+@Test func quietSoundWithoutSpeechIsNothing() {
+    #expect(judgeSpeech(0.14, tone(0.01, seconds: 0.35)) == .nothing)
+    #expect(judgeSpeech(0.207, tone(0.01, seconds: 1.5)) == .nothing)
+    #expect(judgeSpeech(0, []) == .nothing)
+}
+
+@Test func loudWordMissedByTheDetectorIsStillTranscribed() {
+    var word = [Float](repeating: 0, count: sampleRate * 99 / 100)
+    word.replaceSubrange(6000..<8400, with: tone(0.03, seconds: 0.15))
+    #expect(judgeSpeech(0.032, word) == .unsure)
+}
+
+@Test func detectedSpeechCountsEvenWhenQuiet() {
+    #expect(judgeSpeech(0.158, tone(0.005, seconds: 0.5)) == .speech)
+    #expect(judgeSpeech(0.486, tone(0.005, seconds: 1.5)) == .speech)
+}
+
+@Test func nearSilenceIsNothingWhateverTheDetectorSays() {
+    #expect(judgeSpeech(0.204, [Float](repeating: 0, count: 5600)) == .nothing)
+    #expect(judgeSpeech(0.9, tone(0.001, seconds: 0.35)) == .nothing)
+}
+
+@Test func detectorFailureNeverDropsTheDictation() {
+    #expect(judgeSpeech(nil, tone(0.001, seconds: 0.5)) == .unsure)
+}
+
+@Test func shortDictationThatLoopsTwiceIsEmpty() {
+    let loop = "Zebra, Lua, Zebra, Lua, Zebra, Lua, Zebra, Lua"
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: sampleRate / 2))
+    #expect(d.finish(reply(loop, []), length: sampleRate / 2, vocabulary: noVocabulary) == nil)
+    #expect(d.finish(reply(loop, []), length: sampleRate / 2, vocabulary: noVocabulary) == "")
+}
+
+@Test(arguments: ["Não sei se isso é o que ele quer", "É ou não é? É ou não é?"])
+func fastShortSentenceSurvivesTheRetry(fast: String) {
+    var d = Dictation(id: UUID())
+    d.append([Float](repeating: 0, count: sampleRate))
+    #expect(d.finish(reply(fast, []), length: sampleRate, vocabulary: noVocabulary) == nil)
+    #expect(d.finish(reply(fast, []), length: sampleRate, vocabulary: noVocabulary) == fast)
+}
