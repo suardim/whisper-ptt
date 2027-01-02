@@ -23,8 +23,10 @@ final class Panel {
     private var hold = PanelHold(from: Date())
     private var timer: Timer?
     private var screen: NSScreen?
+    private let onTop: Bool
 
-    init() {
+    init(onTop: Bool = false) {
+        self.onTop = onTop
         window = FloatingPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         window.isFloatingPanel = true
         window.becomesKeyOnlyIfNeeded = true
@@ -101,7 +103,7 @@ final class Panel {
         guard let s = state else { return }
         let size = view.render(s)
         let area = screen?.visibleFrame ?? .zero
-        window.setFrame(NSRect(x: area.midX - size.width / 2, y: area.minY + 12, width: size.width, height: size.height), display: true)
+        window.setFrame(NSRect(x: area.midX - size.width / 2, y: onTop ? area.maxY - size.height - 12 : area.minY + 12, width: size.width, height: size.height), display: true)
     }
 
     private func fade(in showing: Bool) {
